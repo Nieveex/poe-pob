@@ -43,6 +43,29 @@ During install, a settings screen asks for:
 - `/poe-check off`: the same with flasks off, to see your numbers between flask uses.
 - Or just ask Claude to check your build. It has a `pob_check` tool it can call, which can also run extra Path of Building calculations on your build.
 
+## Upgrades with prices
+
+- `/poe-upgrades`: **free upgrades**, each tested on your character in Path of Building:
+  - passive point swaps (which points to refund, which to take)
+  - unspent points
+  - better mastery choices
+  - gem quality and levels
+  - support gem swaps for your main skill
+
+  Gems come with their cheapest trade price and a buy link. Nothing is suggested that would break your attribute requirements, drop a capped resistance, or leave you without mana for your main skill.
+- `/poe-upgrades amulet 5`: **shop a gear slot** with a budget in divines. Slots: `helmet`, `body armour`, `gloves`, `boots`, `belt`, `amulet`, `ring1`, `ring2`, `shield`. Write rings as `ring1`/`ring2`: in `ring 2`, the 2 is read as the budget.
+
+  The search runs in four steps:
+  1. It works out which stats matter for that slot, and what your current item is holding up: attributes or resistances you'd lose, and any mod worth a lot on its own, such as an eldritch implicit or a socketed-gem support.
+  2. It searches the trade site for instant-buyout listings that keep those.
+  3. It tests every listing on your character.
+  4. It ranks the ones that are actually better, each with a buy link to that exact listing.
+
+  An amulet is tested with your current anoint, so plan to re-anoint.
+- Claude can do the same through its `pob_upgrades` tool when you ask for upgrades.
+
+Prices come from the live trade site and poe.ninja, so listings can sell before you click. Ask again for fresh ones. A slot search takes about 30 seconds; free upgrades take 1–2 minutes.
+
 ## Wickerman pieces
 
 The Wickerman league mechanic's pieces aren't in pathofexile.com's public character data, so PoB can't see them on its own. To include them, hover each piece in game, press **Ctrl+C**, and paste the text into the plugin's `engine/wickerman.txt`, with a line of `=====` between pieces. Or paste them into the chat and ask Claude to add them.

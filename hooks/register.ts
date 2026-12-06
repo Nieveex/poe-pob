@@ -21,6 +21,39 @@ async function check($: Api, options: PluginOptions, input: CheckInput): Promise
   return exitCode === 0 ? stdout.trim() : `pob_check failed (exit ${exitCode}):\n${stdout}\n${stderr}`.trim()
 }
 
+const SLOTS = ['Helmet', 'Body Armour', 'Gloves', 'Boots', 'Belt', 'Amulet', 'Ring 1', 'Ring 2', 'Weapon 2']
+type UpgradeInput = CheckInput & { slot?: string; budget?: number }
+
+// Runs engine/upgrades.py: free upgrades without a slot, a priced trade search for one slot with it.
+async function upgrades($: Api, options: PluginOptions, input: UpgradeInput): Promise<string> {
+  const argv = ['python', '-I', `${$.plugin.root}/engine/upgrades.py`]
+  const pick = (key: string, given?: string) => given || (typeof options[key] === 'string' ? (options[key] as string) : '')
+  const flags: [string, string][] = [
+    ['--account', pick('account', input.account)],
+    ['--character', pick('character', input.character)],
+    ['--main', pick('mainSkill')],
+    ['--pob', pick('pobPath')],
+    ['--slot', input.slot ?? ''],
+    ['--budget', input.budget ? String(input.budget) : ''],
+  ]
+  for (const [flag, value] of flags) if (value) argv.push(flag, value)
+  if (input.flasks === 'on' || input.flasks === 'off') argv.push('--flasks', input.flasks)
+  const { exitCode, stdout, stderr } = await $.process.run(argv, { timeoutMs: 600_000 })
+
+  return exitCode === 0 ? stdout.trim() : `pob_upgrades failed (exit ${exitCode}):\n${stdout}\n${stderr}`.trim()
+}
+
+// "/poe-upgrades body armour 3" -> slot "Body Armour", budget 3 divines; no slot -> free upgrades.
+function parseUpgradeArgs(args: string): UpgradeInput {
+  const words = args.trim().split(/\s+/).filter(Boolean)
+  const last = words[words.length - 1]
+  const budget = last && !Number.isNaN(Number(last)) ? Number(words.pop()) : undefined
+  const asked = words.join(' ').toLowerCase().replace(/^ring$/, 'ring 1').replace(/^(shield|offhand)$/, 'weapon 2')
+  const slot = SLOTS.find(s => s.toLowerCase() === asked || s.toLowerCase().replace(' ', '') === asked.replace(' ', ''))
+
+  return { slot, budget }
+}
+
 export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -46,6 +79,34 @@ export const register: Register = (on, options) => {
       runsCode: true,
       searchHint: 'path of building pob poe character dps ehp import',
     })
+    await $.tool.register({
+      name: 'pob_upgrades',
+      title: 'Path of Building upgrades',
+      description:
+        'Finds upgrades for the PoE1 character (set in the plugin options), tested in a headless Path of Building. ' +
+        'Without slot: free upgrades (passive point swaps that keep resistances, attributes and mana; mastery changes; ' +
+        'gem quality and levels; support gem swaps for the main skill) with trade prices and buy links for gems. ' +
+        'With slot: works out which stats matter for that slot and what the current item is holding up, searches ' +
+        'pathofexile.com trade (instant buyout) within budget divines, tests every listing on the character and ranks ' +
+        'them with a buy link each. Takes 30-120 s. Prices are live and listings sell.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          slot: { type: 'string', enum: SLOTS, description: 'Gear slot to shop for; omit for free upgrades' },
+          budget: { type: 'number', description: 'Budget in divines for a slot search (default 5)' },
+          character: { type: 'string', description: 'Character name; defaults to the plugin options' },
+          account: { type: 'string', description: 'Account name with #1234; defaults to the plugin options' },
+          flasks: { type: 'string', enum: ['on', 'off'], description: 'Count flasks as active (default on)' },
+        },
+      },
+      isDeferred: false,
+      runsCode: true,
+      searchHint: 'path of exile upgrades trade prices gear passive tree gems',
+    })
+    await $.command.register({
+      name: 'poe-upgrades',
+      description: 'Free upgrades for your PoE character, or "/poe-upgrades amulet 5" to shop a slot with 5 divines',
+    })
     await $.command.register({
       name: 'poe-check',
       description: 'Import your PoE character into Path of Building and show DPS/EHP (add "off" to count flasks as off)',
@@ -57,6 +118,14 @@ export const register: Register = (on, options) => {
   on('tool.run', { tool: 'mcp__poe-pob__pob_check' }, async ($, e) => ({
     result: await check($, options, e as CheckInput),
   })).catch(() => ({ deny: 'poe-pob: the Path of Building check failed to run.' }))
+
+  on('tool.run', { tool: 'mcp__poe-pob__pob_upgrades' }, async ($, e) => ({
+    result: await upgrades($, options, e as UpgradeInput),
+  })).catch(() => ({ deny: 'poe-pob: the upgrade search failed to run.' }))
+
+  on('command.run', { command: 'poe-upgrades' }, async ($, e) => ({
+    text: await upgrades($, options, parseUpgradeArgs(e.args)),
+  }))
 
   on('command.run', { command: 'poe-check' }, async ($, e) => ({
     text: await check($, options, { flasks: e.args.trim() === 'off' ? 'off' : 'on' }),

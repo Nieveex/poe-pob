@@ -32,6 +32,16 @@ def lua_path(path):
     return path.replace("\\", "/")
 
 
+def lua_vars(pairs):
+    out = []
+    for pair in pairs:
+        name, _, value = pair.partition("=")
+        if not name.isidentifier():
+            sys.exit(f"--var needs NAME=VALUE, got {pair!r}")
+        out.append(f"{name} = {json.dumps(value)}")
+    return "\n".join(out)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     path = os.path.join(HERE, "settings.json")
@@ -43,6 +53,8 @@ def main():
     ap.add_argument("--pob", default=settings.get("pobPath", ""))
     ap.add_argument("--flasks", choices=("on", "off"), default="on")
     ap.add_argument("--lua", default="")
+    ap.add_argument("--offline", action="store_true", help="reuse the last downloaded character")
+    ap.add_argument("--var", action="append", default=[], help="NAME=VALUE, set as a Lua global string")
     args = ap.parse_args()
 
     if not args.account or not args.character:
@@ -54,7 +66,7 @@ def main():
     os.makedirs(data, exist_ok=True)
     os.makedirs(os.path.join(HERE, "user"), exist_ok=True)
     try:
-        for endpoint, name in (("get-items", "items.json"), ("get-passive-skills", "passives.json")):
+        for endpoint, name in (() if args.offline else (("get-items", "items.json"), ("get-passive-skills", "passives.json"))):
             body = fetch(endpoint, args.account, args.character)
             if body.strip() in ("", "false"):
                 sys.exit(f"pathofexile.com returned no data for {args.character} (profile or characters tab private?)")
@@ -84,6 +96,7 @@ USERPATH = "{lua_path(os.path.join(HERE, 'user'))}/"
 ENGINE = "{lua_path(HERE)}/"
 FLASKS = "{args.flasks}"
 MAINSKILL = {json.dumps(args.main)}
+{lua_vars(args.var)}
 local ok, err = xpcall(function()
   dofile(ENGINE .. "headless.lua")
   dofile(ENGINE .. "check.lua")
