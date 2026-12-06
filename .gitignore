@@ -1,0 +1,6 @@
+# per-user data: downloaded character, saved build, logs, PoB user folder, personal settings
+engine/data/
+engine/user/
+engine/settings.json
+*.log
+.claude-plugin/types/

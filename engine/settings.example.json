@@ -1,0 +1,13 @@
+{
+  "_comment": "Optional. Copy to settings.json to set Path of Building's Configuration-tab options for every check. Keys are PoB config names.",
+  "config": {
+    "conditionEnemyIgnited": true,
+    "conditionEnemyShocked": true,
+    "conditionShockEffect": 25,
+    "conditionUsingFlask": true,
+    "useEnduranceCharges": true,
+    "overrideEnduranceCharges": 1,
+    "pantheonMajorGod": "TheBrineKing",
+    "pantheonMinorGod": "Gruthkul"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "name": "poe-pob",
+  "owner": { "name": "poe-pob contributors" },
+  "plugins": [{ "name": "poe-pob", "source": "./" }]
+}

@@ -1,0 +1,4 @@
+# Paste your Wickerman pieces here: hover each one in game, press Ctrl+C, paste it below.
+# Put a line of ===== between pieces. Lines starting with # are ignored.
+# These aren't in pathofexile.com's public character data, so this file is the only way PoB sees them.
+

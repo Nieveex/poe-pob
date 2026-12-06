@@ -1,0 +1,35 @@
+{
+  "name": "poe-pob",
+  "version": "0.2.0",
+  "description": "Import a Path of Exile 1 character into headless Path of Building and report DPS, EHP and defences",
+  "author": {
+    "name": "poe-pob contributors"
+  },
+  "license": "MIT",
+  "userConfig": {
+    "account": {
+      "type": "string",
+      "title": "PoE account name",
+      "description": "Your pathofexile.com account name including the #1234 tag. Your profile's Characters tab must be public.",
+      "default": ""
+    },
+    "character": {
+      "type": "string",
+      "title": "Character name",
+      "description": "The character to import, exactly as it appears in game.",
+      "default": ""
+    },
+    "mainSkill": {
+      "type": "string",
+      "title": "Main skill (optional)",
+      "description": "Skill gem to report DPS for, e.g. Penance Brand. Leave empty to use your highest-damage skill.",
+      "default": ""
+    },
+    "pobPath": {
+      "type": "string",
+      "title": "Path of Building folder (optional)",
+      "description": "Folder of your Path of Building Community install. Leave empty for the default %APPDATA%\\Path of Building Community.",
+      "default": ""
+    }
+  }
+}
