@@ -43,6 +43,23 @@ async function upgrades($: Api, options: PluginOptions, input: UpgradeInput): Pr
   return exitCode === 0 ? stdout.trim() : `pob_upgrades failed (exit ${exitCode}):\n${stdout}\n${stderr}`.trim()
 }
 
+// Runs engine/maps.py: map mods this character should avoid, and a search regex for them.
+async function maps($: Api, options: PluginOptions, input: CheckInput & { min?: number }): Promise<string> {
+  const argv = ['python', '-I', `${$.plugin.root}/engine/maps.py`]
+  const pick = (key: string, given?: string) => given || (typeof options[key] === 'string' ? (options[key] as string) : '')
+  const flags: [string, string][] = [
+    ['--account', pick('account', input.account)],
+    ['--character', pick('character', input.character)],
+    ['--main', pick('mainSkill')],
+    ['--pob', pick('pobPath')],
+    ['--min', input.min ? String(input.min) : ''],
+  ]
+  for (const [flag, value] of flags) if (value) argv.push(flag, value)
+  const { exitCode, stdout, stderr } = await $.process.run(argv, { timeoutMs: 300_000 })
+
+  return exitCode === 0 ? stdout.trim() : `pob_maps failed (exit ${exitCode}):\n${stdout}\n${stderr}`.trim()
+}
+
 // "/poe-upgrades body armour 3" -> slot "Body Armour", budget 3 divines; no slot -> free upgrades.
 function parseUpgradeArgs(args: string): UpgradeInput {
   const words = args.trim().split(/\s+/).filter(Boolean)
@@ -103,6 +120,31 @@ export const register: Register = (on, options) => {
       runsCode: true,
       searchHint: 'path of exile upgrades trade prices gear passive tree gems',
     })
+    await $.tool.register({
+      name: 'pob_maps',
+      title: 'Path of Building map mods',
+      description:
+        'Finds the map modifiers the PoE1 character (set in the plugin options) should avoid: applies every map mod ' +
+        'Path of Building models at top tier and measures the damage and EHP lost, adds rules for what PoB cannot ' +
+        'simulate (elemental/physical reflect from the build\'s hit size, no regeneration vs mana), and returns an ' +
+        'in-game search regex (50 characters) that highlights safe maps or maps to skip. Optional min = percent ' +
+        'of damage or EHP a mod must cost to be flagged (default 25).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          min: { type: 'number', description: 'Flag mods costing at least this % of damage or EHP (default 25)' },
+          character: { type: 'string', description: 'Character name; defaults to the plugin options' },
+          account: { type: 'string', description: 'Account name with #1234; defaults to the plugin options' },
+        },
+      },
+      isDeferred: false,
+      runsCode: true,
+      searchHint: 'path of exile map mods regex avoid reflect',
+    })
+    await $.command.register({
+      name: 'poe-maps',
+      description: 'Map modifiers your PoE character should avoid, with a search regex to paste in game',
+    })
     await $.command.register({
       name: 'poe-upgrades',
       description: 'Free upgrades for your PoE character, or "/poe-upgrades amulet 5" to shop a slot with 5 divines',
@@ -122,6 +164,16 @@ export const register: Register = (on, options) => {
   on('tool.run', { tool: 'mcp__poe-pob__pob_upgrades' }, async ($, e) => ({
     result: await upgrades($, options, e as UpgradeInput),
   })).catch(() => ({ deny: 'poe-pob: the upgrade search failed to run.' }))
+
+  on('tool.run', { tool: 'mcp__poe-pob__pob_maps' }, async ($, e) => ({
+    result: await maps($, options, e as CheckInput & { min?: number }),
+  })).catch(() => ({ deny: 'poe-pob: the map check failed to run.' }))
+
+  on('command.run', { command: 'poe-maps' }, async ($, e) => {
+    const min = Number(e.args.trim())
+
+    return { text: await maps($, options, { min: min > 0 ? min : undefined }) }
+  })
 
   on('command.run', { command: 'poe-upgrades' }, async ($, e) => ({
     text: await upgrades($, options, parseUpgradeArgs(e.args)),

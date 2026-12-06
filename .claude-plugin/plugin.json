@@ -1,6 +1,6 @@
 {
   "name": "poe-pob",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Import a Path of Exile 1 character into headless Path of Building and report DPS, EHP and defences",
   "author": {
     "name": "poe-pob contributors"

@@ -66,6 +66,21 @@ During install, a settings screen asks for:
 
 Prices come from the live trade site and poe.ninja, so listings can sell before you click. Ask again for fresh ones. A slot search takes about 30 seconds; free upgrades take 1–2 minutes.
 
+## Map modifiers to avoid
+
+`/poe-maps` lists the map modifiers that hurt your character the most, worst first, and gives you a search text to paste into your map stash tab or the map device:
+
+- `"!..."` highlights maps that are **safe** to run.
+- The same text without the `!` highlights maps to **skip or reroll**.
+
+How it decides:
+- **Modelled modifiers:** it applies every map modifier Path of Building models (at its top tier) and measures how much damage and EHP each one costs you.
+- **Rules for what PoB can't simulate:**
+  - **Reflect**, based on how hard your hits land compared with your life and energy shield.
+  - **No regeneration**, based on how many casts your unreserved mana gives you.
+
+By default it flags modifiers that cost at least 25% of your damage or EHP; `/poe-maps 35` flags only the worse ones. The game's search box holds 50 characters, so if more modifiers are dangerous than fit, the worst go in and the rest are listed for you to check by eye. The search pieces are matched against the map text the plugin knows about. Test a new regex on a few maps you can read before trusting it fully.
+
 ## Wickerman pieces
 
 The Wickerman league mechanic's pieces aren't in pathofexile.com's public character data, so PoB can't see them on its own. To include them, hover each piece in game, press **Ctrl+C**, and paste the text into the plugin's `engine/wickerman.txt`, with a line of `=====` between pieces. Or paste them into the chat and ask Claude to add them.
