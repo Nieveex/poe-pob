@@ -34,7 +34,7 @@ function GetCursorPos() return 0, 0 end
 function IsKeyDown() return false end
 function Paste() return "" end
 function Deflate() return "" end
-function Inflate() return "" end
+function Inflate(data) return INFLATE and INFLATE(data) or "" end  -- INFLATE comes from check.py (zlib)
 function GetTime() return 0 end
 function GetScriptPath() return "." end
 function GetRuntimePath() return "." end
@@ -62,6 +62,11 @@ end
 local l_require = require
 function require(name)
   if name == "lcurl.safe" or name == "lcurl" then return { } end
+  if name == "Modules.DataJewelFileLoader" then
+    -- never write PoB's unpacked timeless jewel cache (Data/TimelessJewelData/*.bin) from here: the desktop app trusts it
+    local load = l_require(name)
+    return function(jewelTypeName) return load(jewelTypeName, false) end
+  end
   return l_require(name)
 end
 package.path = "./lua/?.lua;./lua/?/init.lua;./?.lua;" .. package.path

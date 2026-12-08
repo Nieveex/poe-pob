@@ -2,8 +2,10 @@
 local dkjson = require("dkjson")
 local function readf(path) local f = io.open(path, "r") if not f then return nil end local s = f:read("*a") f:close() return s end
 local settings = dkjson.decode(readf(ENGINE .. "settings.json") or "{}") or {}
-local items = dkjson.decode(readf(ENGINE .. "data/items.json"))
-local passives = dkjson.decode(readf(ENGINE .. "data/passives.json"))
+-- your character (or another one from a profile link, DATAPREFIX "other-"), unless a shared build's XML was given
+local own = DATAPREFIX == ""
+local items = BUILDXML == "" and dkjson.decode(readf(ENGINE .. "data/" .. DATAPREFIX .. "items.json"))
+local passives = BUILDXML == "" and dkjson.decode(readf(ENGINE .. "data/" .. DATAPREFIX .. "passives.json"))
 
 -- helpers, also for --lua scripts
 function refresh() build.buildFlag = true runCallback("OnFrame") return build.calcsTab.mainOutput end
@@ -16,20 +18,28 @@ function equip(slot, raw)
   return item
 end
 
-mainObj.main:SetMode("BUILD", false, "Imported")
-runCallback("OnFrame")
-build = mainObj.main.modes["BUILD"]
-local function char(extra) local t = copyTable(items.character) for k, v in pairs(extra) do t[k] = v end return t end
-build.importTab:ImportPassiveTreeAndJewels(char({ passives = passives, jewels = passives.items }), true)
-build.importTab:ImportItemsAndSkills(char({ equipment = items.items, guardian = items.guardian }), true, true, false)
-runCallback("OnFrame")
+if BUILDXML ~= "" then
+  loadBuildFromXML(readf(BUILDXML), "Shared build")
+  build = mainObj.main.modes["BUILD"]
+else
+  mainObj.main:SetMode("BUILD", false, "Imported")
+  runCallback("OnFrame")
+  build = mainObj.main.modes["BUILD"]
+  local function char(extra) local t = copyTable(items.character) for k, v in pairs(extra) do t[k] = v end return t end
+  build.importTab:ImportPassiveTreeAndJewels(char({ passives = passives, jewels = passives.items }), true)
+  build.importTab:ImportItemsAndSkills(char({ equipment = items.items, guardian = items.guardian }), true, true, false)
+  runCallback("OnFrame")
+end
 
-for k, v in pairs(settings.config or {}) do build.configTab.input[k] = v end
-build.configTab:BuildModList()
+-- your saved config and Wickerman pieces belong to your character only; a shared build keeps its own config
+if own then
+  for k, v in pairs(settings.config or {}) do build.configTab.input[k] = v end
+  build.configTab:BuildModList()
+end
 
 -- Wickerman pieces are not in the public API: paste them (Ctrl+C in game) into wickerman.txt
 local notes = {}
-local wtxt = readf(ENGINE .. "wickerman.txt") or ""
+local wtxt = own and readf(ENGINE .. "wickerman.txt") or ""
 wtxt = wtxt:gsub("\r", ""):gsub("\n#[^\n]*", ""):gsub("^#[^\n]*", "")
 local slotOf = { viscera_head = "Head", viscera_body = "Body", viscera_arm = "Arm", viscera_leg = "Leg" }
 for block in (wtxt .. "\n=====\n"):gmatch("(.-)\n=====+") do
@@ -66,6 +76,10 @@ if MAINSKILL ~= "" then
   end
   if not mainName then notes[#notes + 1] = "main skill " .. MAINSKILL .. " not found; picked the highest-damage skill" end
 end
+if not mainName and BUILDXML ~= "" then
+  local g = build.skillsTab.socketGroupList[build.mainSocketGroup]  -- the author's own choice of main skill
+  if g and g.displaySkillList and #g.displaySkillList > 0 then mainName = g.displaySkillList[1].activeEffect.grantedEffect.name end
+end
 if not mainName then
   local best, bestDps = build.mainSocketGroup, -1
   for i, g in ipairs(build.skillsTab.socketGroupList) do
@@ -81,7 +95,8 @@ local mg = build.skillsTab.socketGroupList[build.mainSocketGroup]
 mainName = mainName or (mg and mg.displaySkillList and mg.displaySkillList[1] and mg.displaySkillList[1].activeEffect.grantedEffect.name) or "?"
 
 local function f(n) return n >= 1e6 and string.format("%.2fM", n / 1e6) or n >= 1e3 and string.format("%.1fk", n / 1e3) or string.format("%d", n) end
-local c = items.character
+local c = items and items.character or { name = "Shared build", level = build.characterLevel or 0,
+  class = build.spec.curAscendClassName ~= "None" and build.spec.curAscendClassName or build.spec.curClassName or "?", league = "-" }
 local used = build.spec:CountAllocNodes()
 print_(string.format("%s | level %d %s | %s league | %d passive points used", c.name, c.level, c.class, c.league, used))
 print_(string.format("Main skill %s: combined DPS %s (ignite %s, hit %s) | flasks %s", mainName, f(o.CombinedDPS or 0), f(o.IgniteDPS or 0), f(o.TotalDPS or 0), FLASKS))
@@ -113,4 +128,5 @@ end
 for _, n in ipairs(notes) do print_("Note: " .. n) end
 
 local xml = build:SaveDB("last")
-if xml then local fh = io.open(ENGINE .. "data/last.xml", "w") fh:write(xml) fh:close() print_("Saved build: " .. ENGINE .. "data/last.xml") end
+local saved = ENGINE .. "data/" .. DATAPREFIX .. "last.xml"
+if xml then local fh = io.open(saved, "w") fh:write(xml) fh:close() print_("Saved build: " .. saved) end

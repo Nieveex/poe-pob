@@ -101,13 +101,16 @@ elseif GEAR_MODE == "eval" then
     if num(o, "ManaUnreserved") < num(o, "ManaCost") + 20 and num(B, "ManaUnreserved") >= num(B, "ManaCost") + 20 then return "not enough mana" end
   end
   for _, c in ipairs(dkjson.decode(readf(ENGINE .. "data/gear_candidates.json"))) do
-    local item = equip(slot, c.raw)
+    local s = build.itemsTab.slots[c.slot or slot]  -- a candidate may name its own slot (timeless jewels: "Jewel <socket>")
+    local was = s and s.selItemId or 0
+    local item = s and equip(c.slot or slot, c.raw)
     if item then
       local o = snap(refresh())
       out.results[#out.results + 1] = { id = c.id, dps = pct(o, "CombinedDPS"), ehp = pct(o, "TotalEHP"), gain = score(o) - score(B), problem = keeps(o) }
     end
+    if s then s:SetSelItemId(was) build.itemsTab:PopulateSlots() end
   end
-  equip(slot, curRaw) refresh()
+  refresh()
 end
 local fh = io.open(ENGINE .. "data/gear_" .. GEAR_MODE .. ".json", "w") fh:write(dkjson.encode(out)) fh:close()
 print_("GEAR_" .. string.upper(GEAR_MODE) .. "_WRITTEN")

@@ -1,5 +1,6 @@
 {
-  "_comment": "Optional. Copy to settings.json to set Path of Building's Configuration-tab options for every check. Keys are PoB config names.",
+  "_comment": "Optional. Copy to settings.json to set Path of Building's Configuration-tab options for every check. Keys are PoB config names. mapsAvoid: map mods /poe-maps always puts first, by PoB's name (\"of Flames\" is burning ground).",
+  "mapsAvoid": [],
   "config": {
     "conditionEnemyIgnited": true,
     "conditionEnemyShocked": true,

@@ -41,7 +41,7 @@ During install, a settings screen asks for:
 
 - `/poe-check`: fresh import and summary, counting your flasks as active.
 - `/poe-check off`: the same with flasks off, to see your numbers between flask uses.
-- Or just ask Claude to check your build. It has a `pob_check` tool it can call, which can also run extra Path of Building calculations on your build.
+- Or just ask Claude to check your build. For anything beyond a check, see [Ask Claude for a goal](#ask-claude-for-a-goal).
 
 ## Upgrades with prices
 
@@ -62,9 +62,19 @@ During install, a settings screen asks for:
   4. It ranks the ones that are actually better, each with a buy link to that exact listing.
 
   An amulet is tested with your current anoint, so plan to re-anoint.
+- `/poe-upgrades plan helmet, boots, amulet 10`: **shop several slots with one budget** (up to 4 slots). It searches each slot as above, then picks the set of listings that gains the most within 10 divines in total. It tests that set together on your character and gives a buy link for each piece.
+- `/poe-upgrades timeless 10`: **find a Timeless Jewel** (Glorious Vanity, Lethal Pride, Brutal Restraint, Militant Faith, Elegant Hubris, Heroic Tragedy) for 10 divines. Add a name, such as `/poe-upgrades timeless lethal pride 10`, to search one kind only.
+
+  1. It scores every seed of every kind for each of your allocated jewel sockets. It uses Path of Building's own seed tables and measures each change to your passives in radius on your character.
+  2. It shows the best seeds and what they change, and what the jewel already in each socket is worth.
+  3. It searches the trade site for the best seeds and tests each listing in its socket, with a buy link.
+
+  For Militant Faith it also picks the devotion mod worth the most to you, such as Brand damage per 10 Devotion, and searches for jewels that have it.
 - Claude can do the same through its `pob_upgrades` tool when you ask for upgrades.
 
-Prices come from the live trade site and poe.ninja, so listings can sell before you click. Ask again for fresh ones. A slot search takes about 30 seconds; free upgrades take 1–2 minutes.
+Prices come from the live trade site and poe.ninja, so listings can sell before you click. Ask again for fresh ones. A slot search takes about 30 seconds; free upgrades and a timeless search take a few minutes.
+
+The trade site allows about 30 searches per 5 minutes from one internet connection, and each buy link is one search. Going over locks you out of trade searches for up to 30 minutes, in your browser too. The plugin slows down near the limit and stops before it, so a search can end early with "try again in a few minutes".
 
 ## Map modifiers to avoid
 
@@ -79,7 +89,44 @@ How it decides:
   - **Reflect**, based on how hard your hits land compared with your life and energy shield.
   - **No regeneration**, based on how many casts your unreserved mana gives you.
 
-By default it flags modifiers that cost at least 25% of your damage or EHP; `/poe-maps 35` flags only the worse ones. The game's search box holds 50 characters, so if more modifiers are dangerous than fit, the worst go in and the rest are listed for you to check by eye. The search pieces are matched against the map text the plugin knows about. Test a new regex on a few maps you can read before trusting it fully.
+By default it flags modifiers that cost at least 25% of your damage or EHP; `/poe-maps 35` flags only the worse ones. The game's search box holds 50 characters, so if more modifiers are dangerous than fit, the worst go in and the rest are listed for you to check by eye.
+
+Each search piece is checked against every map modifier in Path of Building's list, so it doesn't pick out the wrong ones. Still, test a new regex on a few maps you can read before trusting it fully.
+
+**Modifiers you always want to skip:** some kill you even though PoB can't measure them, such as burning ground. Add them by PoB's name to `"mapsAvoid"` in `engine/settings.json`, for example `"mapsAvoid": ["of Flames"]`. Or ask Claude ("always avoid burning ground"). They go first in the search text.
+
+## Ask Claude for a goal
+
+The commands run the same checks every time. For anything else, tell Claude what you want in plain words. Some examples:
+- "I keep dying to burning ground"
+- "I run out of mana in fights"
+- "Is Awakened Deadly Ailments worth it?"
+- "Find me boots with burning ground immunity that keep my resistances"
+
+The plugin includes a skill that teaches Claude to:
+
+1. Work out what the goal depends on. For running out of mana, that's your free mana divided by your skill's cost.
+2. Test every idea on a copy of your build in Path of Building, all in one go:
+   - gem swaps
+   - turning auras or heralds off
+   - passives taken or refunded
+   - items
+   - Configuration options
+
+   Each test shows damage, EHP, life, resistances and mana, and flags anything that would break your attributes, capped resistances or mana.
+3. Search the trade site for anything worth buying, test listings on your character, and give a buy link for each.
+4. Say which parts Path of Building can't simulate (ground effects, rare monster modifiers, reflect, league mechanics) and what the answer rests on instead.
+
+Nothing changes on your character in game: every test runs on a copy.
+
+Claude looks up how mechanics work on the PoE Wiki or PoEDB instead of going from memory.
+
+**Other people's builds:** give Claude any of these:
+- a pobb.in, poe.ninja, pastebin or other build link
+- a PoB export code
+- a pathofexile.com profile link
+
+For example: "check this build: https://pobb.in/…", or "compare my character with this one". It loads the build into Path of Building the same way and can run the same tests on it. Your own settings and Wickerman pieces aren't applied to someone else's build.
 
 ## Wickerman pieces
 
@@ -92,6 +139,8 @@ To set PoB's Configuration-tab options (enemy shocked or ignited, charges, panth
 ## How it works
 
 `engine/check.py` downloads your character from `pathofexile.com/character-window/get-items` and `get-passive-skills`, the same public endpoints PoB's own account-name import uses. It then runs your installed PoB's Lua code headlessly (`engine/headless.lua` stands in for PoB's window) and uses PoB's own import and calculation code. Because it uses your PoB install rather than a copy, results match your PoB version and follow its updates. Nothing is uploaded anywhere.
+
+`engine/lab.lua` holds the test helpers Claude uses (`try`, `swap_gem`, `set_gem`, `config`, `equip`, `alloc`, `refund`), and `skills/poe-build-lab/SKILL.md` explains them and how to turn a goal into tests.
 
 ## License
 

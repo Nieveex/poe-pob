@@ -44,8 +44,17 @@ OTHER_MAP_TEXT = [
 
 def words(line):
     """In-game mod text without its numbers, lower case, as the search matches it."""
-    line = re.sub(r"\(%d to %d\)%%|%d%%|%d|%%|[+\-()]", " ", line.lower())
+    line = re.sub(r"\(%d to %d\)%%|%d%%|%d|%%|\d+(\.\d+)?|[+\-()%]", " ", line.lower())
     return re.sub(r"\s+", " ", line).strip()
+
+
+def unmodelled(pob):
+    """Map mods Path of Building lists without simulating them, name -> in-game text (the comments in its ModMap.lua)."""
+    try:
+        text = open(os.path.join(pob, "Data", "ModMap.lua"), encoding="utf-8").read()
+    except OSError:
+        return {}
+    return dict(re.findall(r'\["([^"]+)"\]\s*=\s*\{\s*\},\s*--\s*(.+)', text))
 
 
 def shortest_unique(own, others):
@@ -74,7 +83,12 @@ def main():
     for flag in ("--account", "--character", "--main", "--pob"):
         ap.add_argument(flag, default="")
     ap.add_argument("--min", type=float, default=25, help="flag a mod that costs at least this %% of damage or EHP")
+    ap.add_argument("--avoid", default="", help='map mods to always avoid, by name ("of Flames"), comma-separated')
     args = ap.parse_args()
+    path = os.path.join(HERE, "settings.json")
+    settings = json.load(open(path, encoding="utf-8")) if os.path.isfile(path) else {}
+    pob = args.pob or settings.get("pobPath") or os.path.join(os.environ.get("APPDATA", ""), "Path of Building Community")
+    extra = unmodelled(pob)
     argv = [sys.executable, "-I", os.path.join(HERE, "check.py"), "--lua", os.path.join(HERE, "maps.lua")]
     for flag in ("account", "character", "main", "pob"):
         if getattr(args, flag):
@@ -102,12 +116,21 @@ def main():
         if reflected > pool * 0.3:
             bad.append((100 if reflected > pool else 60, kind + " reflect", [UNMODELLED[kind + " reflect"]],
                         f"your hits average {round(hit):,} {kind} damage; reflect would send back about {round(reflected):,} (you have {round(pool):,} life + ES)"))
+    # mods the player knows kill them, often ones PoB can't simulate (burning ground): always first in the regex
+    avoid = settings.get("mapsAvoid", []) + [n.strip() for n in args.avoid.split(",") if n.strip()]
+    for name in {n.lower(): n for n in avoid}.values():
+        lines = next((m["lines"] for m in d["mods"] if m["name"].lower() == name.lower()), None)
+        lines = lines or [t for k, t in extra.items() if k.lower() == name.lower()]
+        if not lines:
+            print(f"Unknown map mod {name!r}: use the name Path of Building gives it, such as \"of Flames\" or \"Burning\".")
+            continue
+        bad = [b for b in bad if b[1].lower() != name.lower()] + [(200, name, lines, "on your always-avoid list")]
     if not bad:
         print("No map modifier costs this character a big share of damage or EHP. Every map is fair game.")
         return
     bad.sort(key=lambda b: -b[0])
     every = ([words(line) for m in d["mods"] for line in m["lines"]] + [words(t) for t in UNMODELLED.values()]
-             + [words(t) for t in OTHER_MAP_TEXT])
+             + [words(t) for t in extra.values()] + [words(t) for t in OTHER_MAP_TEXT])
     print("MAP MODIFIERS TO AVOID (worst first)\n")
     pieces, regex_mods, left_out = [], [], []
     for severity, name, lines, why in bad:

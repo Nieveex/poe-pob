@@ -6,6 +6,11 @@ Without --slot: free upgrades (passive swaps, masteries, gem quality/levels, sup
 With --slot (Helmet, Body Armour, Gloves, Boots, Belt, Amulet, Ring 1, Ring 2, Weapon 2): finds the stats that
 matter for that slot, searches the trade site within the budget, tests every listing on the character in
 Path of Building, and ranks them with a buy link per listing.
+With --query (trade API query JSON; stat filters may give "text" instead of "id"): runs that search instead,
+testing each listing in --slot when given, else listing the cheapest five with buy links.
+With --plan "Helmet,Boots" (up to 4 slots): searches each, picks the best set within --budget and tests it together.
+With --timeless all|NAME: ranks every seed of the timeless jewels for your allocated sockets (timeless.lua), searches
+trade for the best seeds within --budget and tests each listing in its socket.
 """
 import argparse
 import json
@@ -56,15 +61,52 @@ STATS = [
 ]
 
 
+ready, stopped = 0.0, False  # when the next trade request may go; set once the site's limits are used up
+
+
+def pause(headers):
+    """Seconds to wait so the next request stays under the trade site's limits, from its response headers
+    ("5:10:60,15:60:300" = hits:period:lockout rules; the -State header holds the hits so far)."""
+    wait = 0
+    for kind in ("Ip", "Account"):
+        rules = headers.get(f"X-Rate-Limit-{kind}", "").split(",")
+        state = headers.get(f"X-Rate-Limit-{kind}-State", "").split(",")
+        for rule, now in zip(rules, state):
+            try:
+                limit, period = (int(x) for x in rule.split(":")[:2])
+                hits = int(now.split(":")[0])
+            except ValueError:
+                continue
+            if hits >= limit - 1:
+                wait = max(wait, period)
+    return wait
+
+
 def call(url, body=None):
+    global ready, stopped
     for _ in range(5):
+        if stopped:
+            return None
+        time.sleep(max(0, ready - time.time()))
         try:
             req = urllib.request.Request(url, data=json.dumps(body).encode() if body else None, headers=UA)
             with urllib.request.urlopen(req, timeout=40) as resp:
+                wait = pause(resp.headers)
+                # going over locks this computer out of trade searches (in the browser too), so stop short of it
+                if wait > 90:
+                    stopped = True
+                    print(f"  (stopping trade requests here: the site's limit for the next {wait} s is nearly used up)")
+                ready = time.time() + wait
                 return json.load(resp)
         except urllib.error.HTTPError as exc:
             if exc.code == 429:
-                time.sleep(int(exc.headers.get("Retry-After", 60)) + 2)
+                retry = exc.headers.get("Retry-After", "")
+                wait = int(retry) if retry.isdigit() else 60
+                if wait > 90:
+                    stopped = True
+                    print(f"  (the trade site is rate-limiting this computer for {wait} s; try again after that)")
+                    return None
+                time.sleep(wait + 2)
                 continue
             print(f"  (trade site said {exc.code}: {exc.read()[:150].decode(errors='replace')})")
             return None
@@ -190,7 +232,7 @@ def free(base_args, league, rates):
         print("No free upgrades found that keep your resistances, attributes and mana intact.")
 
 
-def gear(base_args, league, rates, slot, budget_div):
+def gear(base_args, league, rates, slot, budget_div, show=True):
     if slot not in CATEGORY:
         sys.exit(f"--slot must be one of: {', '.join(CATEGORY)}")
     divine = rates.get("Divine Orb") or 200
@@ -257,24 +299,212 @@ def gear(base_args, league, rates, slot, budget_div):
     if not found:
         print("No instant-buyout listings matched within the budget.")
         return
-    cands = [{"id": i, "raw": to_raw(x["item"], w.get("anoint") if slot == "Amulet" else None)} for i, x in enumerate(found)]
+    if w.get("anoint") and slot == "Amulet":
+        print(f"(Each listing is tested with your anoint, {w['anoint']}: re-anoint the new amulet to match.)")
+    return test_listings(base_args, league, rates, slot, query, found, w.get("anoint") if slot == "Amulet" else None, show)
+
+
+def test_listings(base_args, league, rates, slot, query, found, anoint=None, show=True):
+    """Equip each listing in the slot in Path of Building and print the ones that beat the current item, with buy links.
+    show=False prints the count only and returns the good ones (with listing, item text and query) for a plan."""
+    cands = [{"id": i, "raw": to_raw(x["item"], anoint)} for i, x in enumerate(found)]
     json.dump(cands, open(os.path.join(DATA, "gear_candidates.json"), "w", encoding="utf-8"))
     run_lua(base_args, "gear.lua", offline=True, variables=["GEAR_MODE=eval", f"GEAR_SLOT={slot}"])
     res = json.load(open(os.path.join(DATA, "gear_eval.json"), encoding="utf-8")).get("results", [])
     good = sorted((r for r in res if not r.get("problem") and r["gain"] > 0.002), key=lambda r: -r["gain"])[:5]
     print(f"Tested {len(res)} listings on your character; {len(good)} beat your current {slot} without breaking anything.")
-    if w.get("anoint") and slot == "Amulet":
-        print(f"(Each was tested with your anoint, {w['anoint']}: re-anoint the new amulet to match.)")
-    for r in good:
-        x = found[r["id"]]
-        p, acct = x["listing"]["price"], x["listing"]["account"]["name"]
-        c = chaos(p, rates)
-        name = (x["item"].get("name", "") + " " + x["item"]["typeLine"]).strip()
-        print(f"  - {name}: damage {r['dps']:+.1f}%, EHP {r['ehp']:+.1f}% | {p['amount']} {p['currency']}"
-              + (f" (~{round(c)}c)" if c and p["currency"] != "chaos" else "") + f" from {acct} | {link(league, query, acct)}")
+    if not show:
+        return [dict(r, x=found[r["id"]], raw=cands[r["id"]]["raw"], query=query) for r in good]
     skipped = [r for r in res if r.get("problem")]
     if skipped:
         print(f"Skipped {len(skipped)} that would break something (most often: {max(set(r['problem'] for r in skipped), key=[r['problem'] for r in skipped].count)}).")
+    if not good and skipped:
+        # still show the best few, so a small fix elsewhere (1% chaos res on another item) can rescue one
+        print("Best of those, with what each would break:")
+        good = sorted(skipped, key=lambda r: -r["gain"])[:3]
+    for r in good:
+        print(listing_row(found[r["id"]], r, league, query, rates))
+
+
+def listing_row(x, r, league, query, rates, note=""):
+    """One tested listing: what it does on the character, its price, and a buy link that opens on that seller."""
+    p, acct = x["listing"]["price"], x["listing"]["account"]["name"]
+    c = chaos(p, rates)
+    name = (x["item"].get("name", "") + " " + x["item"]["typeLine"]).strip()
+    return (f"  - {name}{note}: damage {r['dps']:+.1f}%, EHP {r['ehp']:+.1f}%" + (f", breaks: {r['problem']}" if r.get("problem") else "")
+            + f" | {p['amount']} {p['currency']}" + (f" (~{round(c)}c)" if c and p["currency"] != "chaos" else "")
+            + f" from {acct} | {link(league, query, acct)}")
+
+
+def plan(base_args, league, rates, slots, budget_div):
+    """The best set of purchases across several slots within one budget, then tested together on the character."""
+    budget = budget_div * (rates.get("Divine Orb") or 200)
+    options = {}
+    for slot in slots:
+        print(f"\n===== {slot}")
+        got = gear(base_args, league, rates, slot, budget_div, show=False) or []
+        options[slot] = [(round(c), r) for r in got for c in [chaos(r["x"]["listing"]["price"], rates)] if c]
+        time.sleep(5)
+    # at most one listing per slot, total price within budget, largest summed gain (gains are log-scores, so they add)
+    best = {0: (0.0, [])}  # chaos spent -> (gain, picks)
+    for slot, opts in options.items():
+        nxt = dict(best)
+        for spent, (gain, picks) in best.items():
+            for price, r in opts:
+                k = spent + price
+                if k <= budget and (k not in nxt or nxt[k][0] < gain + r["gain"]):
+                    nxt[k] = (gain + r["gain"], picks + [(slot, price, r)])
+        best = nxt
+    spent, (gain, picks) = max(best.items(), key=lambda kv: kv[1][0])
+    print(f"\nPLAN: {budget_div:g} div (about {round(budget)}c)")
+    if not picks:
+        print("No listing in these slots improves the character within the budget.")
+        return
+    lua = ['try("all of them together", function()']
+    for slot, price, r in picks:
+        lua.append(f'  equip("{slot}", [==[\n{r["raw"]}\n]==])')
+    lua.append("end)")
+    open(os.path.join(DATA, "plan.lua"), "w", encoding="utf-8").write("\n".join(lua))
+    rows = run_lua(base_args, os.path.join("data", "plan.lua"), offline=True).split("(current build)", 1)[-1]
+    for slot, price, r in picks:
+        x = r["x"]
+        name = (x["item"].get("name", "") + " " + x["item"]["typeLine"]).strip()
+        acct = x["listing"]["account"]["name"]
+        print(f"  - {slot}: {name}: damage {r['dps']:+.1f}%, EHP {r['ehp']:+.1f}% on its own | ~{price}c from {acct}"
+              f" | {link(league, r['query'], acct)}")
+    print(f"Total about {spent}c. Together on your character (current build first):\n(current build){rows.rstrip()}")
+
+
+def norm(text):
+    return re.sub(r"[+-]?\d+(\.\d+)?", "#", text).replace("+#", "#").lower().strip()
+
+
+def resolve_stats(query):
+    """Let a stat filter name its stat by text ({"text": "+# to maximum Life", "kind": "explicit"}) instead of a trade id."""
+    wanted = [f for g in query.get("stats", []) for f in g.get("filters", []) if "text" in f and "id" not in f]
+    if not wanted:
+        return
+    every = [s for g in (call(TRADE + "data/stats") or {}).get("result", []) for s in g["entries"]]
+    for f in wanted:
+        text, kind = norm(f.pop("text")), f.pop("kind", "explicit")
+        hits = [s for s in every if norm(s["text"]) == text]
+        pick = next((s for s in hits if s["id"].startswith(kind + ".")), None)
+        if not pick:
+            near = [s["text"] for s in every if s["id"].startswith(kind + ".") and all(w in norm(s["text"]) for w in sorted(text.split(), key=len)[-2:])][:6]
+            sys.exit(f"No {kind} trade stat reads {text!r}." + (f" Close: {near}" if near else "")
+                     + (f" It exists as: {sorted({s['id'].split('.')[0] for s in hits})}" if hits else ""))
+        f["id"] = pick["id"]
+
+
+def custom(base_args, league, rates, slot, query):
+    """A trade query written for a goal: with a slot, every listing is tested on the character; without, the cheapest are listed."""
+    query = {"status": {"option": "securable"}, **query}
+    resolve_stats(query)
+    sid, found = search(league, query, 30 if slot else 10)
+    print(f"Trade search: https://www.pathofexile.com/trade/search/{urllib.parse.quote(league)}/{sid}" if sid
+          else "The trade site rejected the query (see the message above).")
+    if not found:
+        print("No instant-buyout listings matched.")
+        return
+    if slot:
+        test_listings(base_args, league, rates, slot, query, found)
+        return
+    print("Cheapest instant-buyout listings:")
+    sellers = {}
+    for x in found:  # one row per seller: the buy link opens on all of that seller's matching listings
+        sellers.setdefault(x["listing"]["account"]["name"], x)
+    for x in list(sellers.values())[:5]:
+        it, p, acct = x["item"], x["listing"]["price"], x["listing"]["account"]["name"]
+        props = {pr["name"]: pr["values"][0][0] for pr in it.get("properties", []) if pr.get("values")}
+        about = ", ".join(f"{k} {props[k]}" for k in ("Level", "Quality") if k in props) + (" corrupted" if it.get("corrupted") else "")
+        c = chaos(p, rates)
+        print(f"  - {(it.get('name', '') + ' ' + it['typeLine']).strip()}" + (f" ({about.strip(', ')})" if about else "")
+              + f": {p['amount']} {p['currency']}" + (f" (~{round(c)}c)" if c and p["currency"] != "chaos" else "")
+              + f" from {acct} | {link(league, query, acct)}")
+
+
+TIMELESS = ["Glorious Vanity", "Lethal Pride", "Brutal Restraint", "Militant Faith", "Elegant Hubris", "Heroic Tragedy"]
+
+
+def timeless(base_args, league, rates, jewel, budget_div):
+    """Timeless jewels: rank every seed for the allocated sockets in PoB, search trade for the best, test each listing."""
+    want = [i + 1 for i, n in enumerate(TIMELESS) if jewel.lower() == "all" or n.lower().startswith(jewel.lower())]
+    if not want:
+        sys.exit(f"--timeless takes all or one of: {', '.join(TIMELESS)}")
+    # a logged-out trade search takes at most 30 stat filters: 10 seeds, each under any of the 3 conquerors
+    run_lua(base_args, "timeless.lua", offline=True, variables=[f"TL_TYPES={','.join(map(str, want))}", "TL_TOP=10"])
+    d = json.load(open(os.path.join(DATA, "timeless.json"), encoding="utf-8"))
+    budget = budget_div * (rates.get("Divine Orb") or 200)
+    sockets = {s["id"]: s for s in d["sockets"]}
+    if not sockets:
+        sys.exit("No allocated jewel socket on the passive tree.")
+    print(f"TIMELESS JEWELS: budget {budget_div:g} div (about {round(budget)}c). Your sockets:")
+    for s in d["sockets"]:
+        dmg, ehp = ((2.718281828 ** v - 1) * 100 for v in s["lost"])
+        print(f"  - {s['label']}" + ("" if not s["jewel"] else f": taking the jewel out costs damage {dmg:+.1f}%, EHP {ehp:+.1f}%"
+              + (" (PoB sees no value in it; check what it does before replacing it)" if abs(dmg) + abs(ehp) < 0.1 else "")))
+    cands, plans = [], []
+    for t in d["types"]:
+        seeds = t["seeds"]
+        if not seeds or seeds[0]["gain"] <= 0.002:  # no seed helps: save the trade searches
+            plans.append((t, seeds, False, None, None, []))
+            continue
+        # when the best seeds all score the same (common for Militant Faith), any seed will do: search without seeds
+        tie = len(seeds) > 1 and seeds[-1]["gain"] >= seeds[0]["gain"] - 1e-6
+        query = {"status": {"option": "securable"}, "name": t["name"], "type": "Timeless Jewel", "stats": [],
+                 "filters": {"trade_filters": {"filters": {"price": {"max": round(budget)}}}}}
+        if not tie:
+            query["stats"].append({"type": "count", "value": {"min": 1}, "filters": [
+                {"id": k, "value": {"min": x["seed"], "max": x["seed"]}} for x in seeds for k in t["trade"]]})
+        if t.get("require"):
+            query["stats"].append({"type": "and", "filters": [{"text": t["require"], "kind": "explicit"}]})
+        resolve_stats(query)
+        sid, found = search(league, query, 10)
+        best = {x["seed"]: x["socket"] for x in seeds}
+        mine = []
+        for x in found:
+            raw = to_raw(x["item"]).replace("Rarity: RARE", "Rarity: UNIQUE", 1).replace("\nQuality:", "\nRadius: Large\nQuality:", 1)
+            seed = next((n for n in map(int, re.findall(r"\d+", raw)) if n in best), None)
+            socket = best.get(seed, seeds[0]["socket"] if tie else None)
+            if socket is None:
+                continue
+            mine.append(len(cands))
+            cands.append({"id": len(cands), "raw": raw, "slot": f"Jewel {socket}", "x": x, "socket": socket})
+        plans.append((t, seeds, tie, query, sid, mine))
+        time.sleep(2)
+    res = {}
+    if cands:
+        json.dump([{k: c[k] for k in ("id", "raw", "slot")} for c in cands], open(os.path.join(DATA, "gear_candidates.json"), "w", encoding="utf-8"))
+        run_lua(base_args, "gear.lua", offline=True, variables=["GEAR_MODE=eval", f"GEAR_SLOT={cands[0]['slot']}"])
+        res = {r["id"]: r for r in json.load(open(os.path.join(DATA, "gear_eval.json"), encoding="utf-8")).get("results", [])}
+    for t, seeds, tie, query, sid, mine in plans:
+        print(f"\n===== {t['name']}")
+        if query is None:
+            print("No seed improves your build in these sockets." + (f" Best: damage {seeds[0]['dps']:+.1f}%, EHP {seeds[0]['ehp']:+.1f}%"
+                  f" in {sockets[seeds[0]['socket']]['label']}." if seeds else ""))
+            continue
+        print("Best seeds for your passives (an estimate; the conqueror only matters for a keystone in radius):")
+        for x in seeds[:3]:
+            print(f"  - seed {x['seed']} in {sockets[x['socket']]['label']}: damage {x['dps']:+.1f}%, EHP {x['ehp']:+.1f}%")
+            for c in x["changes"]:
+                print(f"      {c}")
+        if t.get("require"):
+            print(f"Valued with \"{t['require']}\" on the jewel (it rolls two random devotion mods); the search requires it.")
+        print(f"Trade search ({'any seed, they score the same' if tie else f'the best {len(seeds)} seeds'}): "
+              + (f"https://www.pathofexile.com/trade/search/{urllib.parse.quote(league)}/{sid}" if sid
+                 else "skipped, the trade site's limit is used up; try again in a few minutes" if stopped else "rejected by the trade site"))
+        tested = [(res[i], cands[i]) for i in mine if i in res]
+        good = sorted(((r, c) for r, c in tested if not r.get("problem") and r["gain"] > 0.002), key=lambda rc: -rc[0]["gain"])[:3]
+        if not tested:
+            print("No instant-buyout listing of these seeds within the budget.")
+        elif not good:
+            r, c = max(tested, key=lambda rc: rc[0]["gain"])
+            print(f"Tested {len(tested)} listings; none beats what you have now. Closest: damage {r['dps']:+.1f}%, EHP {r['ehp']:+.1f}%"
+                  + (f" (breaks: {r['problem']})" if r.get("problem") else "") + f" in {sockets[c['socket']]['label']}.")
+        else:
+            print(f"Tested {len(tested)} listings on your character; the best:")
+            for r, c in good:
+                print(listing_row(c["x"], r, league, query, rates, f" in {sockets[c['socket']]['label']}"))
 
 
 def main():
@@ -285,7 +515,20 @@ def main():
     ap.add_argument("--flasks", choices=("on", "off"), default="on")
     ap.add_argument("--slot", default="")
     ap.add_argument("--budget", type=float, default=5, help="divines")
+    ap.add_argument("--query", default="", help="trade query JSON to run instead of the automatic search")
+    ap.add_argument("--plan", default="", help="comma-separated slots (up to 4) to shop for together within --budget")
+    ap.add_argument("--timeless", default="", help='"all" or a timeless jewel name: best seeds for your sockets, then listings')
     args = ap.parse_args()
+    planned = [s.strip() for s in args.plan.split(",") if s.strip()]
+    if planned and (len(planned) > 4 or any(s not in CATEGORY for s in planned)):
+        sys.exit(f"--plan takes up to 4 of: {', '.join(CATEGORY)}")
+    try:
+        query = json.loads(args.query) if args.query else None
+    except ValueError as exc:
+        sys.exit(f"--query is not valid JSON: {exc}")
+    slots = list(CATEGORY) + ["Weapon 1"] + [f"Flask {i}" for i in range(1, 6)]
+    if query and args.slot and args.slot not in slots:
+        sys.exit(f"--slot must be one of: {', '.join(slots)}")
     base_args = ["--flasks", args.flasks]
     for flag in ("account", "character", "main", "pob"):
         if getattr(args, flag):
@@ -294,7 +537,13 @@ def main():
     run_lua(base_args, None, offline=False)  # one fresh download; every pass below reuses it
     league = json.load(open(os.path.join(DATA, "items.json"), encoding="utf-8"))["character"]["league"]
     rates = ninja(league)
-    if args.slot:
+    if args.timeless:
+        timeless(base_args, league, rates, args.timeless, args.budget)
+    elif planned:
+        plan(base_args, league, rates, planned, args.budget)
+    elif query:
+        custom(base_args, league, rates, args.slot, query)
+    elif args.slot:
         gear(base_args, league, rates, args.slot, args.budget)
     else:
         free(base_args, league, rates)
