@@ -7,7 +7,7 @@ Use it by typing `/poe-check`, or by asking Claude things like "check my PoB" or
 ## What you need
 
 - **Windows**, with **Path of Building Community** installed (the normal installer puts it in `%APPDATA%\Path of Building Community`).
-- **Python 3**, runnable as `python` from a terminal.
+- **Python 3**, runnable as `py` or `python` from a terminal. The plugin tries `py` first, because Windows' Microsoft Store shortcut can take over `python`.
 - Your pathofexile.com profile's **Characters tab set to public** (Privacy Settings on the website).
 
 ## Install

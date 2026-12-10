@@ -1,11 +1,17 @@
 import type { Hook, PluginOptions, Register } from 'claude-code'
 
 type Api = Parameters<Hook<'session.start'>>[0]
+
+// Windows' "Python was not found" Store alias can come first on PATH as python; the py launcher isn't affected.
+let pythonExe: Promise<string> | undefined
+const python = ($: Api) =>
+  (pythonExe ??= $.process.run(['py', '-V'], { timeoutMs: 15_000 }).then(r => (r.exitCode === 0 ? 'py' : 'python'), () => 'python'))
+
 type CheckInput = { character?: string; account?: string; flasks?: string; lua?: string; code?: string; offline?: boolean; build?: string }
 
 // Runs engine/check.py (headless Path of Building) and returns its summary text.
 async function check($: Api, options: PluginOptions, input: CheckInput): Promise<string> {
-  const argv = ['python', '-I', `${$.plugin.root}/engine/check.py`]
+  const argv = [await python($), '-I', `${$.plugin.root}/engine/check.py`]
   const pick = (key: string, given?: string) => given || (typeof options[key] === 'string' ? (options[key] as string) : '')
   const flags: [string, string][] = [
     ['--account', pick('account', input.account)],
@@ -30,7 +36,7 @@ type UpgradeInput = CheckInput & { slot?: string; budget?: number; query?: objec
 
 // Runs engine/upgrades.py: free upgrades without a slot, a priced trade search for one slot with it.
 async function upgrades($: Api, options: PluginOptions, input: UpgradeInput): Promise<string> {
-  const argv = ['python', '-I', `${$.plugin.root}/engine/upgrades.py`]
+  const argv = [await python($), '-I', `${$.plugin.root}/engine/upgrades.py`]
   const pick = (key: string, given?: string) => given || (typeof options[key] === 'string' ? (options[key] as string) : '')
   const flags: [string, string][] = [
     ['--account', pick('account', input.account)],
@@ -52,7 +58,7 @@ async function upgrades($: Api, options: PluginOptions, input: UpgradeInput): Pr
 
 // Runs engine/maps.py: map mods this character should avoid, and a search regex for them.
 async function maps($: Api, options: PluginOptions, input: CheckInput & { min?: number; avoid?: string }): Promise<string> {
-  const argv = ['python', '-I', `${$.plugin.root}/engine/maps.py`]
+  const argv = [await python($), '-I', `${$.plugin.root}/engine/maps.py`]
   const pick = (key: string, given?: string) => given || (typeof options[key] === 'string' ? (options[key] as string) : '')
   const flags: [string, string][] = [
     ['--account', pick('account', input.account)],
