@@ -154,11 +154,17 @@ def search(league, query, n):
 
 
 def link(league, query, account):
-    """A search filtered to one seller, so the link opens on that listing."""
+    """A search filtered to one seller, so the link opens on that listing. The search rides in the link (?q=), so
+    making it costs no trade request and it never expires; only a query too long for a URL gets a stored search."""
     q = json.loads(json.dumps(query))
     q.setdefault("filters", {}).setdefault("trade_filters", {}).setdefault("filters", {})["account"] = {"input": account}
+    body = {"query": q, "sort": {"price": "asc"}}
+    url = (f"https://www.pathofexile.com/trade/search/{urllib.parse.quote(league)}"
+           f"?q={urllib.parse.quote(json.dumps(body, separators=(',', ':')))}")
+    if len(url) <= 8000:  # web servers commonly refuse longer URLs
+        return url
     time.sleep(5)
-    r = call(TRADE + "search/" + urllib.parse.quote(league), {"query": q, "sort": {"price": "asc"}})
+    r = call(TRADE + "search/" + urllib.parse.quote(league), body)
     return f"https://www.pathofexile.com/trade/search/{urllib.parse.quote(league)}/{r['id']}" if r else "(no link)"
 
 

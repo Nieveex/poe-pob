@@ -27,7 +27,7 @@ The tools import the user's character into their own Path of Building (PoB) and 
    - Rare gear: add a `slot`. Every listing is tested on the character, and the best come back with buy links.
    - Several slots with one budget: `plan` (up to 4 slots). It picks the best set within the budget and tests the items together.
    - Timeless jewels: `timeless` ("all" or one jewel name). It ranks every seed for the allocated sockets, then tests real listings in their socket. Seed numbers it prints are estimates; only the tested listings are measured. Say what the socket's current jewel is worth before suggesting to replace it.
-   - Every link and search counts against the trade site's limit (about 30 searches per 5 minutes per IP, then a lockout that also blocks the user's browser). Don't run several trade-heavy calls back to back.
+   - Every search counts against the trade site's limit (buy links don't: the search is in the URL) (about 30 searches per 5 minutes per IP, then a lockout that also blocks the user's browser). Don't run several trade-heavy calls back to back.
 5. **Report:**
    - Lead with the recommendation and its measured cost and benefit.
    - Give a buy link for every item to buy.

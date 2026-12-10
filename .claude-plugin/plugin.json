@@ -1,6 +1,6 @@
 {
   "name": "poe-pob",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Check a Path of Exile character (PoE1, or PoE2 through Path of Building PoE2) in headless Path of Building: DPS, EHP and defences",
   "author": {
     "name": "poe-pob contributors"

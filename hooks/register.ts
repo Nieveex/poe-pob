@@ -11,7 +11,41 @@ type CheckInput = { character?: string; account?: string; flasks?: string; lua?:
 
 const gameOf = (options: PluginOptions, input: { game?: string }) => (input.game ?? options.game) === 'poe2' ? 'poe2' : 'poe1'
 // shortcut: upgrades and maps search PoE1 trade and PoE1 map mods; PoE2 needs trade2 stat ids and waystone mods first
-const POE1_ONLY = 'This works for PoE1 characters only for now. For PoE2, pob_check (/poe-check poe2) checks the build and tests changes.'
+const POE1_ONLY = 'This works for PoE1 characters only for now. For PoE2, pob_check (/pob 2) checks the build and tests changes.'
+
+// "/poe" and "/pob help": what the plugin does, then every command. The stash lines show only when the
+// personal poe-stash plugin (never published) has registered /stash.
+async function help($: Api): Promise<string> {
+  const stash = (await $.command.list()).some(c => c.name === 'stash' && (c.plugin ?? 'poe-stash').startsWith('poe-stash'))
+  return [
+    'WHAT IT DOES (PoE1; PoE2 checks go through Path of Building PoE2)',
+    '  Check         your character in Path of Building, no window: DPS, EHP, life/ES, block, resistances,',
+    '                ailment avoidance, mana, attribute warnings, jewels and gems',
+    '  Test ideas    ask Claude "would X be better?": it measures gems, passives, items or config on a copy',
+    '  Goals         "I keep dying to X", "more damage": Claude turns it into tests and reports what works',
+    '  Other builds  paste a pobb.in or poe.ninja link, or a PoB code, and ask Claude to check it',
+    '  Upgrades      free ones (passive swaps, masteries, gem quality and levels, supports), and priced gear',
+    '                for one slot or a set of slots, every listing tested on your character, with buy links',
+    '  Timeless      ranks every seed for your jewel sockets and finds them on trade',
+    '  Maps          the map mods that hurt you most, and a regex to paste in game',
+    ...(stash ? ['  Stash         finds an item in your stash tabs, or values them with poe.ninja prices'] : []),
+    '',
+    'COMMANDS',
+    '  /pob                         check your character (flasks on)',
+    '  /pob off                     the same with flasks off',
+    '  /pob 2                       your PoE2 build, saved in Path of Building (PoE2); /pob 1 = PoE1',
+    '  /upg                         free upgrades',
+    '  /upg boots 3                 shop one slot for 3 divines; "150c" = 150 chaos',
+    '  /upg plan helmet, boots 10   best set across up to 4 slots for 10 divines',
+    '  /upg tl 10                   timeless jewels; "/upg tl lethal pride 10" for one kind',
+    '  /maps                        map mods to avoid; "/maps 35" = only the worst',
+    ...(stash ? ['  /stash                       value your stash tabs', '  /stash find <text>           where an item is (tab, column, row)'] : []),
+    '  /poe                         this list (also /pob help)',
+    '',
+    'Slots: helmet, body armour, gloves, boots, belt, amulet, ring1, ring2, shield',
+    'Trade: about 30 searches per 5 minutes; buy links don\'t count until you click them.',
+  ].join('\n')
+}
 
 // Runs engine/check.py (headless Path of Building) and returns its summary text.
 async function check($: Api, options: PluginOptions, input: CheckInput): Promise<string> {
@@ -82,8 +116,8 @@ async function maps($: Api, options: PluginOptions, input: CheckInput & { min?: 
   return exitCode === 0 ? stdout.trim() : `pob_maps failed (exit ${exitCode}):\n${stdout}\n${stderr}`.trim()
 }
 
-// "/poe-upgrades body armour 3" -> slot "Body Armour", budget 3 divines ("150c" = 150 chaos); no slot -> free upgrades.
-// "/poe-upgrades plan helmet, boots 10" -> the best set for those slots within 10 divines.
+// "/upg body armour 3" -> slot "Body Armour", budget 3 divines ("150c" = 150 chaos); no slot -> free upgrades.
+// "/upg plan helmet, boots 10" -> the best set for those slots within 10 divines; "/upg tl 10" -> timeless jewels.
 function parseUpgradeArgs(args: string): UpgradeInput {
   const words = args.trim().split(/\s+/).filter(Boolean)
   const money = words[words.length - 1]?.match(/^(\d+(?:\.\d+)?)(c)?$/i)
@@ -96,7 +130,7 @@ function parseUpgradeArgs(args: string): UpgradeInput {
   if (words[0]?.toLowerCase() === 'plan') {
     return { plan: words.slice(1).join(' ').split(',').map(slotOf).filter((s): s is string => !!s), ...budget }
   }
-  if (words[0]?.toLowerCase() === 'timeless') {
+  if (['timeless', 'tl'].includes(words[0]?.toLowerCase() ?? '')) {
     return { timeless: words.slice(1).join(' ') || 'all', ...budget }
   }
 
@@ -199,16 +233,20 @@ export const register: Register = (on, options) => {
       searchHint: 'path of exile map mods regex avoid reflect',
     })
     await $.command.register({
-      name: 'poe-maps',
-      description: 'Map modifiers your PoE character should avoid, with a search regex to paste in game',
+      name: 'poe',
+      description: 'Everything the PoE plugin can do, with every command and an example of each',
     })
     await $.command.register({
-      name: 'poe-upgrades',
-      description: 'Free upgrades, "/poe-upgrades amulet 5" to shop a slot with 5 divines (or "150c" for chaos), "/poe-upgrades plan helmet, boots 10", or "/poe-upgrades timeless 10"',
+      name: 'maps',
+      description: 'PoE map mods your character should avoid, with a search regex to paste in game ("/maps 35" = only the worst)',
     })
     await $.command.register({
-      name: 'poe-check',
-      description: 'Import your PoE character into Path of Building and show DPS/EHP ("poe2" for your PoB2 build, "off" for flasks off)',
+      name: 'upg',
+      description: 'PoE upgrades: free ones, "/upg boots 3" (divines, or "150c"), "/upg plan helmet, boots 10", "/upg tl 10" for timeless jewels',
+    })
+    await $.command.register({
+      name: 'pob',
+      description: 'Check your PoE character in Path of Building: DPS, EHP, defences ("/pob off" flasks off, "/pob 2" PoE2, "/pob help" all commands)',
     })
 
     return started
@@ -226,21 +264,24 @@ export const register: Register = (on, options) => {
     result: await maps($, options, e as CheckInput & { min?: number; avoid?: string }),
   })).catch(() => ({ deny: 'poe-pob: the map check failed to run.' }))
 
-  on('command.run', { command: 'poe-maps' }, async ($, e) => {
+  on('command.run', { command: 'maps' }, async ($, e) => {
     const min = Number(e.args.trim())
 
     return { text: await maps($, options, { min: min > 0 ? min : undefined }) }
   })
 
-  on('command.run', { command: 'poe-upgrades' }, async ($, e) => ({
+  on('command.run', { command: 'poe' }, async $ => ({ text: await help($) }))
+
+  on('command.run', { command: 'upg' }, async ($, e) => ({
     text: await upgrades($, options, parseUpgradeArgs(e.args)),
   }))
 
-  // "/poe-check", "/poe-check off", "/poe-check poe2 off": words in any order
-  on('command.run', { command: 'poe-check' }, async ($, e) => {
+  // "/pob", "/pob off", "/pob 2 off", "/pob help": words in any order
+  on('command.run', { command: 'pob' }, async ($, e) => {
     const words = e.args.toLowerCase().split(/\s+/)
-    const game = words.find(w => w === 'poe1' || w === 'poe2')
+    if (words.includes('help')) return { text: await help($) }
+    const game = words.find(w => ['1', '2', 'poe1', 'poe2'].includes(w))
 
-    return { text: await check($, options, { flasks: words.includes('off') ? 'off' : 'on', game }) }
+    return { text: await check($, options, { flasks: words.includes('off') ? 'off' : 'on', game: game && `poe${game.slice(-1)}` }) }
   })
 }

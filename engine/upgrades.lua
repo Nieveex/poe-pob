@@ -90,7 +90,8 @@ for id, n in pairs(build.spec.allocNodes) do
 end
 
 -- Gems: 20% quality, level 20, and support swaps in the main skill's group.
-local function regroup(g) build.skillsTab:ProcessSocketGroup(g) return snap(refresh()) end
+-- the fast calculator reads the socket groups on every call: same numbers as refresh() for gem changes, ~18x faster
+local function regroup(g) build.skillsTab:ProcessSocketGroup(g) return calc({}) end
 for _, g in ipairs(build.skillsTab.socketGroupList) do
   local triggered = false
   for _, gem in ipairs(g.gemList) do if (gem.nameSpec or ""):find("^Cast ") then triggered = true end end
