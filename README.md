@@ -53,7 +53,7 @@ During install, a settings screen asks for:
   - support gem swaps for your main skill
 
   Gems come with their cheapest trade price and a buy link. Nothing is suggested that would break your attribute requirements, drop a capped resistance, or leave you without mana for your main skill.
-- `/poe-upgrades amulet 5`: **shop a gear slot** with a budget in divines. Slots: `helmet`, `body armour`, `gloves`, `boots`, `belt`, `amulet`, `ring1`, `ring2`, `shield`. Write rings as `ring1`/`ring2`: in `ring 2`, the 2 is read as the budget.
+- `/poe-upgrades amulet 5`: **shop a gear slot** with a budget in divines. Early in a league, give the budget in chaos with a `c` instead: `/poe-upgrades boots 150c` (this works for `plan` and `timeless` too). Slots: `helmet`, `body armour`, `gloves`, `boots`, `belt`, `amulet`, `ring1`, `ring2`, `shield`. Write rings as `ring1`/`ring2`: in `ring 2`, the 2 is read as the budget.
 
   The search runs in four steps:
   1. It works out which stats matter for that slot, and what your current item is holding up: attributes or resistances you'd lose, and any mod worth a lot on its own, such as an eldritch implicit or a socketed-gem support.

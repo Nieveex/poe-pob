@@ -1,6 +1,6 @@
 """Upgrade suggestions for a PoE1 character, with prices and buy links.
 
-python -I upgrades.py [--slot SLOT] [--budget DIVINES] [--flasks on|off] [--account ..] [--character ..] [--main ..] [--pob ..]
+python -I upgrades.py [--slot SLOT] [--budget DIVINES|CHAOSc] [--flasks on|off] [--account ..] [--character ..] [--main ..] [--pob ..]
 
 Without --slot: free upgrades (passive swaps, masteries, gem quality/levels, support swaps) with gem prices.
 With --slot (Helmet, Body Armour, Gloves, Boots, Belt, Amulet, Ring 1, Ring 2, Weapon 2): finds the stats that
@@ -243,7 +243,7 @@ def gear(base_args, league, rates, slot, budget_div, show=True):
     if not w.get("current"):
         sys.exit(f"Nothing is equipped in {slot}.")
     ranked = sorted((s for s in w.get("stats", []) if s["gain"] > 0.003), key=lambda s: -s["gain"])[:3]
-    print(f"GEAR: {slot}, budget {budget_div:g} div (about {round(budget)}c at {round(divine)}c per divine)\n")
+    print(f"GEAR: {slot}, budget {budget_div:.3g} div (about {round(budget)}c at {round(divine)}c per divine)\n")
     if not ranked:
         print("No stat this slot can roll would improve your damage or EHP noticeably.")
         return
@@ -356,7 +356,7 @@ def plan(base_args, league, rates, slots, budget_div):
                     nxt[k] = (gain + r["gain"], picks + [(slot, price, r)])
         best = nxt
     spent, (gain, picks) = max(best.items(), key=lambda kv: kv[1][0])
-    print(f"\nPLAN: {budget_div:g} div (about {round(budget)}c)")
+    print(f"\nPLAN: {budget_div:.3g} div (about {round(budget)}c)")
     if not picks:
         print("No listing in these slots improves the character within the budget.")
         return
@@ -438,7 +438,7 @@ def timeless(base_args, league, rates, jewel, budget_div):
     sockets = {s["id"]: s for s in d["sockets"]}
     if not sockets:
         sys.exit("No allocated jewel socket on the passive tree.")
-    print(f"TIMELESS JEWELS: budget {budget_div:g} div (about {round(budget)}c). Your sockets:")
+    print(f"TIMELESS JEWELS: budget {budget_div:.3g} div (about {round(budget)}c). Your sockets:")
     for s in d["sockets"]:
         dmg, ehp = ((2.718281828 ** v - 1) * 100 for v in s["lost"])
         print(f"  - {s['label']}" + ("" if not s["jewel"] else f": taking the jewel out costs damage {dmg:+.1f}%, EHP {ehp:+.1f}%"
@@ -514,11 +514,14 @@ def main():
         ap.add_argument(flag, default="")
     ap.add_argument("--flasks", choices=("on", "off"), default="on")
     ap.add_argument("--slot", default="")
-    ap.add_argument("--budget", type=float, default=5, help="divines")
+    ap.add_argument("--budget", default="5", help='divines ("3"), or chaos with a c ("150c")')
     ap.add_argument("--query", default="", help="trade query JSON to run instead of the automatic search")
     ap.add_argument("--plan", default="", help="comma-separated slots (up to 4) to shop for together within --budget")
     ap.add_argument("--timeless", default="", help='"all" or a timeless jewel name: best seeds for your sockets, then listings')
     args = ap.parse_args()
+    budget = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(c?)", args.budget.strip().lower())
+    if not budget:
+        sys.exit('--budget takes divines ("3") or chaos with a c ("150c")')
     planned = [s.strip() for s in args.plan.split(",") if s.strip()]
     if planned and (len(planned) > 4 or any(s not in CATEGORY for s in planned)):
         sys.exit(f"--plan takes up to 4 of: {', '.join(CATEGORY)}")
@@ -537,14 +540,16 @@ def main():
     run_lua(base_args, None, offline=False)  # one fresh download; every pass below reuses it
     league = json.load(open(os.path.join(DATA, "items.json"), encoding="utf-8"))["character"]["league"]
     rates = ninja(league)
+    # a chaos budget becomes divines at today's rate; everything below works in divines
+    budget = float(budget[1]) / ((rates.get("Divine Orb") or 200) if budget[2] else 1)
     if args.timeless:
-        timeless(base_args, league, rates, args.timeless, args.budget)
+        timeless(base_args, league, rates, args.timeless, budget)
     elif planned:
-        plan(base_args, league, rates, planned, args.budget)
+        plan(base_args, league, rates, planned, budget)
     elif query:
         custom(base_args, league, rates, args.slot, query)
     elif args.slot:
-        gear(base_args, league, rates, args.slot, args.budget)
+        gear(base_args, league, rates, args.slot, budget)
     else:
         free(base_args, league, rates)
 

@@ -32,7 +32,7 @@ async function check($: Api, options: PluginOptions, input: CheckInput): Promise
 }
 
 const SLOTS = ['Helmet', 'Body Armour', 'Gloves', 'Boots', 'Belt', 'Amulet', 'Ring 1', 'Ring 2', 'Weapon 2']
-type UpgradeInput = CheckInput & { slot?: string; budget?: number; query?: object; plan?: string[]; timeless?: string }
+type UpgradeInput = CheckInput & { slot?: string; budget?: number; chaos?: number; query?: object; plan?: string[]; timeless?: string }
 
 // Runs engine/upgrades.py: free upgrades without a slot, a priced trade search for one slot with it.
 async function upgrades($: Api, options: PluginOptions, input: UpgradeInput): Promise<string> {
@@ -44,7 +44,7 @@ async function upgrades($: Api, options: PluginOptions, input: UpgradeInput): Pr
     ['--main', pick('mainSkill')],
     ['--pob', pick('pobPath')],
     ['--slot', input.slot ?? ''],
-    ['--budget', input.budget ? String(input.budget) : ''],
+    ['--budget', input.chaos ? `${input.chaos}c` : input.budget ? String(input.budget) : ''],
     ['--query', input.query ? JSON.stringify(input.query) : ''],
     ['--plan', (input.plan ?? []).join(',')],
     ['--timeless', input.timeless ?? ''],
@@ -74,24 +74,25 @@ async function maps($: Api, options: PluginOptions, input: CheckInput & { min?: 
   return exitCode === 0 ? stdout.trim() : `pob_maps failed (exit ${exitCode}):\n${stdout}\n${stderr}`.trim()
 }
 
-// "/poe-upgrades body armour 3" -> slot "Body Armour", budget 3 divines; no slot -> free upgrades.
+// "/poe-upgrades body armour 3" -> slot "Body Armour", budget 3 divines ("150c" = 150 chaos); no slot -> free upgrades.
 // "/poe-upgrades plan helmet, boots 10" -> the best set for those slots within 10 divines.
 function parseUpgradeArgs(args: string): UpgradeInput {
   const words = args.trim().split(/\s+/).filter(Boolean)
-  const last = words[words.length - 1]
-  const budget = last && !Number.isNaN(Number(last)) ? Number(words.pop()) : undefined
+  const money = words[words.length - 1]?.match(/^(\d+(?:\.\d+)?)(c)?$/i)
+  if (money) words.pop()
+  const budget = money ? (money[2] ? { chaos: Number(money[1]) } : { budget: Number(money[1]) }) : {}
   const slotOf = (text: string) => {
     const asked = text.trim().toLowerCase().replace(/^ring$/, 'ring 1').replace(/^(shield|offhand)$/, 'weapon 2')
     return SLOTS.find(s => s.toLowerCase() === asked || s.toLowerCase().replace(' ', '') === asked.replace(' ', ''))
   }
   if (words[0]?.toLowerCase() === 'plan') {
-    return { plan: words.slice(1).join(' ').split(',').map(slotOf).filter((s): s is string => !!s), budget }
+    return { plan: words.slice(1).join(' ').split(',').map(slotOf).filter((s): s is string => !!s), ...budget }
   }
   if (words[0]?.toLowerCase() === 'timeless') {
-    return { timeless: words.slice(1).join(' ') || 'all', budget }
+    return { timeless: words.slice(1).join(' ') || 'all', ...budget }
   }
 
-  return { slot: slotOf(words.join(' ')), budget }
+  return { slot: slotOf(words.join(' ')), ...budget }
 }
 
 export const register: Register = (on, options) => {
@@ -135,11 +136,11 @@ export const register: Register = (on, options) => {
         'Without slot: free upgrades (passive point swaps that keep resistances, attributes and mana; mastery changes; ' +
         'gem quality and levels; support gem swaps for the main skill) with trade prices and buy links for gems. ' +
         'With slot: works out which stats matter for that slot and what the current item is holding up, searches ' +
-        'pathofexile.com trade (instant buyout) within budget divines, tests every listing on the character and ranks ' +
+        'pathofexile.com trade (instant buyout) within budget (divines, or chaos), tests every listing on the character and ranks ' +
         'them with a buy link each. With query (a pathofexile.com trade API query object; stat filters may use ' +
         '{"text": "+# to maximum Life", "kind": "explicit"} instead of an id): runs that search instead, testing each ' +
         'listing on the character when slot is given, else listing the cheapest with buy links (gems, uniques, flasks). ' +
-        'With plan (up to 4 slots): searches each slot, picks the best set of listings within budget divines in total, ' +
+        'With plan (up to 4 slots): searches each slot, picks the best set of listings within budget in total, ' +
         'tests them together on the character and links each. With timeless ("all" or a jewel name): ranks every seed ' +
         'of the timeless jewels for the allocated jewel sockets from Path of Building\'s own tables, shows what the best ' +
         'seeds change, searches trade for them within budget and tests each listing in its socket with a buy link. ' +
@@ -152,6 +153,7 @@ export const register: Register = (on, options) => {
           plan: { type: 'array', items: { type: 'string', enum: SLOTS }, maxItems: 4, description: 'Slots to shop for together within budget' },
           timeless: { type: 'string', description: '"all" or one of Glorious Vanity, Lethal Pride, Brutal Restraint, Militant Faith, Elegant Hubris, Heroic Tragedy' },
           budget: { type: 'number', description: 'Budget in divines for a slot search (default 5)' },
+          chaos: { type: 'number', description: 'Budget in chaos instead of divines, e.g. early in a league' },
           character: { type: 'string', description: 'Character name; defaults to the plugin options' },
           account: { type: 'string', description: 'Account name with #1234; defaults to the plugin options' },
           flasks: { type: 'string', enum: ['on', 'off'], description: 'Count flasks as active (default on)' },
@@ -191,7 +193,7 @@ export const register: Register = (on, options) => {
     })
     await $.command.register({
       name: 'poe-upgrades',
-      description: 'Free upgrades, "/poe-upgrades amulet 5" to shop a slot with 5 divines, "/poe-upgrades plan helmet, boots 10", or "/poe-upgrades timeless 10"',
+      description: 'Free upgrades, "/poe-upgrades amulet 5" to shop a slot with 5 divines (or "150c" for chaos), "/poe-upgrades plan helmet, boots 10", or "/poe-upgrades timeless 10"',
     })
     await $.command.register({
       name: 'poe-check',
