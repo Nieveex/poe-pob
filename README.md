@@ -1,6 +1,6 @@
 # poe-pob
 
-A Claude Code plugin that lets Claude check your Path of Exile 1 character in Path of Building (PoB) for you. It downloads your character from pathofexile.com, loads it into your own PoB install in the background (no PoB window), and reports your DPS, EHP, life and energy shield, block, resistances, ailment avoidance, mana and attribute warnings, plus your jewels and gems.
+A Claude Code plugin that lets Claude check your Path of Exile 1 character in Path of Building (PoB) for you (PoE2 characters too, through Path of Building PoE2: see [Path of Exile 2](#path-of-exile-2)). It downloads your character from pathofexile.com, loads it into your own PoB install in the background (no PoB window), and reports your DPS, EHP, life and energy shield, block, resistances, ailment avoidance, mana and attribute warnings, plus your jewels and gems.
 
 Use it by typing `/poe-check`, or by asking Claude things like "check my PoB" or "what's my DPS now?". Claude can also use it to test changes, such as different gems or passives, on a copy of your build.
 
@@ -8,7 +8,7 @@ Use it by typing `/poe-check`, or by asking Claude things like "check my PoB" or
 
 - **Windows**, with **Path of Building Community** installed (the normal installer puts it in `%APPDATA%\Path of Building Community`).
 - **Python 3**, runnable as `py` or `python` from a terminal. The plugin tries `py` first, because Windows' Microsoft Store shortcut can take over `python`.
-- Your pathofexile.com profile's **Characters tab set to public** (Privacy Settings on the website).
+- For PoE1: your pathofexile.com profile's **Characters tab set to public** (Privacy Settings on the website).
 
 ## Install
 
@@ -36,12 +36,26 @@ During install, a settings screen asks for:
 | Character name | The character to check, exactly as spelled in game |
 | Main skill (optional) | The skill to report DPS for, e.g. `Penance Brand`. Empty = your highest-damage skill |
 | Path of Building folder (optional) | Only if PoB is not in `%APPDATA%\Path of Building Community` |
+| Game | `poe1` (default), or `poe2` to check your Path of Building (PoE2) build |
+| Path of Building (PoE2) folder (optional) | Only if the plugin doesn't find your PoB2 install by itself |
 
 ## Use
 
 - `/poe-check`: fresh import and summary, counting your flasks as active.
 - `/poe-check off`: the same with flasks off, to see your numbers between flask uses.
+- `/poe-check poe2`: your PoE2 character instead (see below).
 - Or just ask Claude to check your build. For anything beyond a check, see [Ask Claude for a goal](#ask-claude-for-a-goal).
+
+## Path of Exile 2
+
+pathofexile.com shares PoE2 characters only with apps you sign in to, and only Path of Building (PoE2) has that sign-in. So PoB2 does the import and this plugin reads the result:
+
+1. Install [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases).
+2. In PoB2, open **Import/Export Build**, sign in with your Path of Exile account, pick your character and import it.
+3. Save the build (**Ctrl+S**).
+4. Run `/poe-check poe2`, or set the Game option to `poe2`.
+
+The plugin checks the newest build saved in PoB2 and says how old it is. When your gear or passives change, import and save in PoB2 again. Your login stays in PoB2; the plugin never sees it. Claude can try changes on a PoE2 build too, but its test helpers were written for PoE1, so some may not work yet. Priced upgrades and map mods are PoE1 only for now.
 
 ## Upgrades with prices
 
@@ -138,7 +152,7 @@ To set PoB's Configuration-tab options (enemy shocked or ignited, charges, panth
 
 ## How it works
 
-`engine/check.py` downloads your character from `pathofexile.com/character-window/get-items` and `get-passive-skills`, the same public endpoints PoB's own account-name import uses. It then runs your installed PoB's Lua code headlessly (`engine/headless.lua` stands in for PoB's window) and uses PoB's own import and calculation code. Because it uses your PoB install rather than a copy, results match your PoB version and follow its updates. Nothing is uploaded anywhere.
+`engine/check.py` downloads your character from `pathofexile.com/character-window/get-items` and `get-passive-skills`, the same public endpoints PoB's own account-name import uses. It then runs your installed PoB's Lua code headlessly (`engine/headless.lua` stands in for PoB's window) and uses PoB's own import and calculation code. Because it uses your PoB install rather than a copy, results match your PoB version and follow its updates. Nothing is uploaded anywhere. For PoE2 it skips the download, runs your Path of Building (PoE2) install the same way, and loads the newest build saved in its `Documents\Path of Building (PoE2)\Builds` folder (or the build folder set in PoB2's options).
 
 `engine/lab.lua` holds the test helpers Claude uses (`try`, `swap_gem`, `set_gem`, `config`, `equip`, `alloc`, `refund`), and `skills/poe-build-lab/SKILL.md` explains them and how to turn a goal into tests.
 

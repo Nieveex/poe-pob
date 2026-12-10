@@ -19,7 +19,7 @@ function equip(slot, raw)
 end
 
 if BUILDXML ~= "" then
-  loadBuildFromXML(readf(BUILDXML), "Shared build")
+  loadBuildFromXML(readf(BUILDXML), BUILDNAME ~= "" and BUILDNAME or "Shared build")
   build = mainObj.main.modes["BUILD"]
 else
   mainObj.main:SetMode("BUILD", false, "Imported")
@@ -95,7 +95,7 @@ local mg = build.skillsTab.socketGroupList[build.mainSocketGroup]
 mainName = mainName or (mg and mg.displaySkillList and mg.displaySkillList[1] and mg.displaySkillList[1].activeEffect.grantedEffect.name) or "?"
 
 local function f(n) return n >= 1e6 and string.format("%.2fM", n / 1e6) or n >= 1e3 and string.format("%.1fk", n / 1e3) or string.format("%d", n) end
-local c = items and items.character or { name = "Shared build", level = build.characterLevel or 0,
+local c = items and items.character or { name = BUILDNAME ~= "" and BUILDNAME or "Shared build", level = build.characterLevel or 0,
   class = build.spec.curAscendClassName ~= "None" and build.spec.curAscendClassName or build.spec.curClassName or "?", league = "-" }
 local used = build.spec:CountAllocNodes()
 print_(string.format("%s | level %d %s | %s league | %d passive points used", c.name, c.level, c.class, c.league, used))

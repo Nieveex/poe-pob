@@ -7,7 +7,11 @@ let pythonExe: Promise<string> | undefined
 const python = ($: Api) =>
   (pythonExe ??= $.process.run(['py', '-V'], { timeoutMs: 15_000 }).then(r => (r.exitCode === 0 ? 'py' : 'python'), () => 'python'))
 
-type CheckInput = { character?: string; account?: string; flasks?: string; lua?: string; code?: string; offline?: boolean; build?: string }
+type CheckInput = { character?: string; account?: string; flasks?: string; lua?: string; code?: string; offline?: boolean; build?: string; game?: string }
+
+const gameOf = (options: PluginOptions, input: { game?: string }) => (input.game ?? options.game) === 'poe2' ? 'poe2' : 'poe1'
+// shortcut: upgrades and maps search PoE1 trade and PoE1 map mods; PoE2 needs trade2 stat ids and waystone mods first
+const POE1_ONLY = 'This works for PoE1 characters only for now. For PoE2, pob_check (/poe-check poe2) checks the build and tests changes.'
 
 // Runs engine/check.py (headless Path of Building) and returns its summary text.
 async function check($: Api, options: PluginOptions, input: CheckInput): Promise<string> {
@@ -18,6 +22,8 @@ async function check($: Api, options: PluginOptions, input: CheckInput): Promise
     ['--character', pick('character', input.character)],
     ['--main', pick('mainSkill')],
     ['--pob', pick('pobPath')],
+    ['--game', gameOf(options, input)],
+    ['--pob2', pick('pob2Path')],
   ]
   for (const [flag, value] of flags) if (value) argv.push(flag, value)
   if (input.flasks === 'on' || input.flasks === 'off') argv.push('--flasks', input.flasks)
@@ -36,6 +42,7 @@ type UpgradeInput = CheckInput & { slot?: string; budget?: number; chaos?: numbe
 
 // Runs engine/upgrades.py: free upgrades without a slot, a priced trade search for one slot with it.
 async function upgrades($: Api, options: PluginOptions, input: UpgradeInput): Promise<string> {
+  if (gameOf(options, input) === 'poe2') return POE1_ONLY
   const argv = [await python($), '-I', `${$.plugin.root}/engine/upgrades.py`]
   const pick = (key: string, given?: string) => given || (typeof options[key] === 'string' ? (options[key] as string) : '')
   const flags: [string, string][] = [
@@ -58,6 +65,7 @@ async function upgrades($: Api, options: PluginOptions, input: UpgradeInput): Pr
 
 // Runs engine/maps.py: map mods this character should avoid, and a search regex for them.
 async function maps($: Api, options: PluginOptions, input: CheckInput & { min?: number; avoid?: string }): Promise<string> {
+  if (gameOf(options, input) === 'poe2') return POE1_ONLY
   const argv = [await python($), '-I', `${$.plugin.root}/engine/maps.py`]
   const pick = (key: string, given?: string) => given || (typeof options[key] === 'string' ? (options[key] as string) : '')
   const flags: [string, string][] = [
@@ -111,7 +119,9 @@ export const register: Register = (on, options) => {
         'last download (faster for repeated tests). build: check another build instead (a pobb.in, poe.ninja, ' +
         'pastebin or other build-site link, a PoB export code, a pathofexile.com profile or poe.ninja character link, or ' +
         'a file holding one); code tests run on it too, and the user\'s own config and Wickerman pieces are not applied. ' +
-        'Optional: character, account, flasks ("on"/"off"), lua (a file instead of code).',
+        'game: "poe2" (or the plugin option) checks a PoE2 character instead: the newest build saved in Path of Building ' +
+        '(PoE2), which imports the character with the player\'s own sign-in; the output says how old it is and, when ' +
+        'there is none, how to import it there. Optional: character, account, flasks ("on"/"off"), lua (a file instead of code).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -122,6 +132,7 @@ export const register: Register = (on, options) => {
           build: { type: 'string', description: 'Another build to check: build-site link, PoB export code, profile link, or file path' },
           offline: { type: 'boolean', description: 'Reuse the last downloaded character instead of fetching it again' },
           lua: { type: 'string', description: 'Absolute path of an extra Lua file to run on the imported build' },
+          game: { type: 'string', enum: ['poe1', 'poe2'], description: 'Which game\'s character to check; defaults to the plugin option' },
         },
       },
       isDeferred: false,
@@ -197,7 +208,7 @@ export const register: Register = (on, options) => {
     })
     await $.command.register({
       name: 'poe-check',
-      description: 'Import your PoE character into Path of Building and show DPS/EHP (add "off" to count flasks as off)',
+      description: 'Import your PoE character into Path of Building and show DPS/EHP ("poe2" for your PoB2 build, "off" for flasks off)',
     })
 
     return started
@@ -225,7 +236,11 @@ export const register: Register = (on, options) => {
     text: await upgrades($, options, parseUpgradeArgs(e.args)),
   }))
 
-  on('command.run', { command: 'poe-check' }, async ($, e) => ({
-    text: await check($, options, { flasks: e.args.trim() === 'off' ? 'off' : 'on' }),
-  }))
+  // "/poe-check", "/poe-check off", "/poe-check poe2 off": words in any order
+  on('command.run', { command: 'poe-check' }, async ($, e) => {
+    const words = e.args.toLowerCase().split(/\s+/)
+    const game = words.find(w => w === 'poe1' || w === 'poe2')
+
+    return { text: await check($, options, { flasks: words.includes('off') ? 'off' : 'on', game }) }
+  })
 }

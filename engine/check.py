@@ -3,6 +3,8 @@
 python -I check.py --account NAME#1234 --character NAME [--main SKILL] [--pob DIR] [--flasks on|off] [--lua FILE | --code LUA]
 python -I check.py --build LINK_OR_CODE_OR_FILE [...]   (someone else's build: a pobb.in/poe.ninja/pastebin/... link,
                                                           a PoB export code, a profile link, or a file with one)
+python -I check.py --game poe2 [--pob2 DIR] [...]       (PoE2: the newest build saved in Path of Building (PoE2), which
+                                                          imports the character with the player's own sign-in)
 
 Defaults come from settings.json when it exists (a local file, never shared), Wickerman items
 from wickerman.txt. Runs the desktop PoB install (default %APPDATA%/Path of Building Community,
@@ -18,11 +20,47 @@ import os
 import re
 import sys
 import urllib.parse
+import time
 import urllib.request
+import xml.etree.ElementTree as ET
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_POB = os.path.join(os.environ.get("APPDATA", ""), "Path of Building Community")
+# shortcut: PoB2's installer folder isn't documented; these are guesses until one is confirmed (pob2Path overrides)
+POB2_DIRS = [os.path.join(os.environ.get(v, ""), n) for v in ("APPDATA", "LOCALAPPDATA")
+             for n in ("Path of Building Community (PoE2)", "Path of Building (PoE2)")]
+POE1_IMPORT = ("PoE1 characters are read from your public profile: check the account name (with its #1234) and character "
+               "name, and that Characters is public at https://www.pathofexile.com/my-account/privacy")
+POE2_IMPORT = ("To import your character: open Path of Building (PoE2), go to Import/Export Build, sign in with your "
+               "Path of Exile account, pick your character and import it, then save the build (Ctrl+S). Do the same "
+               "again whenever your gear or passives change.")
+
+
+def documents():
+    buf = ctypes.create_unicode_buffer(260)
+    ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf)  # CSIDL_PERSONAL: the Documents folder PoB saves to
+    return buf.value
+
+
+def poe2_build():
+    """The newest build saved in Path of Building (PoE2): it imports the character itself, with the player's sign-in."""
+    user = os.path.join(documents(), "Path of Building (PoE2)")
+    folder = os.path.join(user, "Builds")
+    try:  # PoB2's options can move the build folder
+        misc = ET.parse(os.path.join(user, "Settings.xml")).getroot().find("Misc")
+        folder = (misc.get("buildPath") if misc is not None else None) or folder
+    except (OSError, ET.ParseError):
+        pass
+    builds = [os.path.join(d, f) for d, _, files in os.walk(folder) for f in files if f.lower().endswith(".xml")]
+    if not builds:
+        sys.exit(f"No saved Path of Building (PoE2) build in {folder}.\n{POE2_IMPORT}")
+    newest = max(builds, key=os.path.getmtime)
+    hours = (time.time() - os.path.getmtime(newest)) / 3600
+    age = "under an hour" if hours < 1 else f"{hours:.0f} hours" if hours < 48 else f"{hours / 24:.0f} days"
+    print(f"PoE2 build: {os.path.basename(newest)[:-4]}, saved in Path of Building (PoE2) {age} ago. "
+          "If your gear changed since, import the character there again and save.")
+    return newest
 
 
 def fetch(endpoint, account, character):
@@ -100,33 +138,52 @@ def main():
     ap.add_argument("--offline", action="store_true", help="reuse the last downloaded character")
     ap.add_argument("--var", action="append", default=[], help="NAME=VALUE, set as a Lua global string")
     ap.add_argument("--build", default="", help="someone else's build: link, PoB export code, profile link, or a file")
+    ap.add_argument("--game", choices=("poe1", "poe2"), default="poe1")
+    ap.add_argument("--pob2", default="", help="Path of Building (PoE2) folder, if not in a default place")
     args = ap.parse_args()
 
-    pob = args.pob or DEFAULT_POB
-    if not os.path.isfile(os.path.join(pob, "lua51.dll")):
-        sys.exit(f"Path of Building (Community, Windows) not found at {pob}. Set its folder in the plugin's options.")
+    poe2 = args.game == "poe2"
+    if poe2:
+        dirs = ([args.pob2] if args.pob2 else []) + POB2_DIRS
+        pob = next((d for d in dirs if os.path.isfile(os.path.join(d, "lua51.dll"))), "")
+        if not pob:
+            sys.exit("Path of Building (PoE2) not found. Install it from "
+                     "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases (or set its folder in the "
+                     f"plugin's options).\n{POE2_IMPORT}")
+    else:
+        pob = args.pob or DEFAULT_POB
+        if not os.path.isfile(os.path.join(pob, "lua51.dll")):
+            sys.exit(f"Path of Building (Community, Windows) not found at {pob}. Set its folder in the plugin's options.")
     data = os.path.join(HERE, "data")
     os.makedirs(data, exist_ok=True)
     os.makedirs(os.path.join(HERE, "user"), exist_ok=True)
     # someone else's build keeps its own files, so --offline runs on your character still find yours
-    xml, prefix = None, "other-" if args.build else ""
+    xml, prefix, name = None, "other-" if args.build else "poe2-" if poe2 else "", ""
+    buildxml = os.path.join(data, "other.xml")
     if args.build:
         xml, who = resolve_build(args.build, pob)
+        if who and poe2:
+            sys.exit("PoE2 characters can't be fetched from a profile link: pathofexile.com only shares them after "
+                     "their owner signs in. Use a build link or PoB export code instead.")
         if who:
             args.account, args.character = who
         if xml:
             open(os.path.join(data, "other.xml"), "w", encoding="utf-8").write(xml)
-    main_skill = args.main if args.main is not None else ("" if args.build else settings.get("mainSkill", ""))
+    elif poe2:  # a copy on an ASCII path: Lua's io.open can't open non-ASCII Windows paths
+        built = poe2_build()
+        xml, name, buildxml = open(built, encoding="utf-8").read(), os.path.basename(built)[:-4], os.path.join(data, "poe2.xml")
+        open(buildxml, "w", encoding="utf-8").write(xml)
+    main_skill = args.main if args.main is not None else ("" if args.build or poe2 else settings.get("mainSkill", ""))
     if not xml and (not args.account or not args.character):
         sys.exit("Set your PoE account name (with its #1234) and character name in the plugin's options.")
     try:
         for endpoint, name in (() if args.offline or xml else (("get-items", "items.json"), ("get-passive-skills", "passives.json"))):
             body = fetch(endpoint, args.account, args.character)
             if body.strip() in ("", "false"):
-                sys.exit(f"pathofexile.com returned no data for {args.character} (profile or characters tab private?)")
+                sys.exit(f"pathofexile.com returned no data for {args.character}.\n{POE1_IMPORT}")
             open(os.path.join(data, prefix + name), "w", encoding="utf-8").write(body)
     except OSError as exc:
-        sys.exit(f"Could not fetch the character: {exc}")
+        sys.exit(f"Could not fetch the character: {exc}\n{POE1_IMPORT}")
 
     if args.lua and args.code:
         sys.exit("Give --lua or --code, not both.")
@@ -174,7 +231,8 @@ ENGINE = "{lua_path(HERE)}/"
 FLASKS = "{args.flasks}"
 MAINSKILL = {json.dumps(main_skill)}
 DATAPREFIX = "{prefix}"
-BUILDXML = "{lua_path(os.path.join(data, 'other.xml')) if xml else ''}"
+BUILDXML = "{lua_path(buildxml) if xml else ''}"
+BUILDNAME = {json.dumps(name, ensure_ascii=False)}
 {lua_vars(args.var)}
 local ok, err = xpcall(function()
   dofile(ENGINE .. "headless.lua")

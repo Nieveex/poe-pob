@@ -1,6 +1,6 @@
 ---
 name: poe-build-lab
-description: Use for any goal or question about the user's Path of Exile 1 character when the poe-pob tools are available, such as "I keep dying to X", "more damage", "I run out of mana", "is this gem/passive/item worth it", "what should I buy". Turns the goal into Path of Building experiments on the real build (pob_check with code), finds items on trade (pob_upgrades with query) and reports measured results with buy links.
+description: Use for any goal or question about the user's Path of Exile character (PoE1, or PoE2 through Path of Building PoE2) when the poe-pob tools are available, such as "I keep dying to X", "more damage", "I run out of mana", "is this gem/passive/item worth it", "what should I buy". Turns the goal into Path of Building experiments on the real build (pob_check with code), finds items on trade (pob_upgrades with query) and reports measured results with buy links.
 ---
 
 # Solving build goals with Path of Building
@@ -10,6 +10,8 @@ The tools import the user's character into their own Path of Building (PoB) and 
 2. Pick candidate changes.
 3. Measure them all.
 4. Recommend the ones that hold up, with buy links for anything that costs currency.
+
+**PoE2 characters:** with `game: "poe2"` (or the plugin's Game option set to poe2), `pob_check` reads the newest build the player saved in Path of Building (PoE2). PoE2 has no public character download, so PoB2 imports it with the player's own sign-in. Never ask for their login; if the output says the build is old or missing, pass on its import steps. `pob_upgrades` and `pob_maps` are PoE1 only. The `code` helpers were written for PoE1: if one fails on a PoE2 build, say so instead of guessing.
 
 ## Workflow
 
